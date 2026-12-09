@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"image"
 	"log"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/rmrobinson/deskpad/ui"
 	"github.com/zmb3/spotify/v2"
 	_ "golang.org/x/image/webp"
+	"golang.org/x/oauth2"
 )
 
 type PlaylistPlaybackController interface {
@@ -33,6 +35,8 @@ type MediaPlaylist struct {
 
 	playlists       []ui.MediaPlaylist
 	currentPlaylist *ui.MediaPlaylist
+
+	spotifyAuthError string
 }
 
 // NewMediaPlaylist creates a controller for media playlist management. Spotify is always used
@@ -67,6 +71,27 @@ func (mp *MediaPlaylist) GetPlaylists(count int, offset int) []ui.MediaPlaylist 
 
 }
 
+// spotifyRevokedAuthError returns a human-readable message if err indicates Spotify
+// has revoked the stored refresh token (e.g. the user removed deskpad's access, or
+// changed their password), or "" if err is unrelated to auth.
+func spotifyRevokedAuthError(err error) string {
+	var retrieveErr *oauth2.RetrieveError
+	if errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == "invalid_grant" {
+		return "Spotify access was revoked - delete ~/.deskpad/token.json and restart deskpadd to re-authenticate"
+	}
+	return ""
+}
+
+// SpotifyAuthError returns a human-readable message if the last Spotify API call
+// failed because the stored refresh token was revoked, or "" if the most recent
+// call succeeded (or hasn't indicated an auth problem).
+func (mp *MediaPlaylist) SpotifyAuthError() string {
+	mp.lock.RLock()
+	defer mp.lock.RUnlock()
+
+	return mp.spotifyAuthError
+}
+
 // RefreshPlaylists retrieves an up-to-date list of playlists. This can be run on a schedule to ensure content is up-to-date.
 func (mp *MediaPlaylist) RefreshPlaylists(ctx context.Context) error {
 	mediaPlaylists := []ui.MediaPlaylist{}
@@ -74,6 +99,10 @@ func (mp *MediaPlaylist) RefreshPlaylists(ctx context.Context) error {
 	playlists, err := mp.spotifyClient.CurrentUsersPlaylists(ctx, spotify.Limit(50))
 	if err != nil {
 		log.Printf("error getting current playlists: %s\n", err.Error())
+
+		mp.lock.Lock()
+		mp.spotifyAuthError = spotifyRevokedAuthError(err)
+		mp.lock.Unlock()
 		return err
 	}
 
@@ -116,6 +145,7 @@ func (mp *MediaPlaylist) RefreshPlaylists(ctx context.Context) error {
 	mp.lock.Lock()
 	defer mp.lock.Unlock()
 
+	mp.spotifyAuthError = ""
 	mp.cachedPlaylists = mediaPlaylists
 
 	mp.playlists = nil
@@ -146,6 +176,12 @@ func (mp *MediaPlaylist) StartPlaylist(ctx context.Context, id string) {
 		if err := playbackController.PlayURI(playbackCtx, id); err != nil {
 			log.Printf("error playing URI %s: %s\n", id, err.Error())
 			mp.clearCurrentPlaylistIfID(id)
+
+			if msg := spotifyRevokedAuthError(err); msg != "" {
+				mp.lock.Lock()
+				mp.spotifyAuthError = msg
+				mp.lock.Unlock()
+			}
 		}
 	}()
 }

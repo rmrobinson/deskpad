@@ -60,6 +60,9 @@ type StatusResponse struct {
 		} `json:"currentScreen"`
 		StreamdeckID string `json:"streamDeckId"`
 	} `json:"ui"`
+	Spotify struct {
+		AuthError string `json:"authError,omitempty"`
+	} `json:"spotify"`
 	// TODO: add playlists
 }
 
@@ -149,6 +152,8 @@ func (a *API) Status(w http.ResponseWriter, r *http.Request) {
 					Name: currentPlaylist.Name,
 				}
 			}
+
+			resp.Spotify.AuthError = a.mplc.SpotifyAuthError()
 		}
 
 		w.Header().Set("Content-Type", "application/json")

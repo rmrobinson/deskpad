@@ -320,6 +320,15 @@
       body.className = "media-status__body";
       body.appendChild(stateText);
 
+      const spotifyAuthError = (status.spotify || {}).authError;
+      if (spotifyAuthError) {
+        const authWarning = document.createElement("div");
+        authWarning.className = "media-status__state";
+        authWarning.style.color = "var(--error)";
+        authWarning.textContent = spotifyAuthError;
+        body.appendChild(authWarning);
+      }
+
       if (item && state.toLowerCase() === "playing") {
         const title = document.createElement("div");
         title.className = "media-status__title";
