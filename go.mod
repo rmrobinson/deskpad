@@ -8,6 +8,7 @@ require (
 	github.com/godbus/dbus v4.1.0+incompatible
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0
 	github.com/google/uuid v1.6.0
+	github.com/gorilla/websocket v1.5.3
 	github.com/lawl/pulseaudio v0.0.0-20220626105240-976bed5e247c
 	github.com/muka/go-bluetooth v0.0.0-20240701044517-04c4f09c514e
 	github.com/rmrobinson/go-mpris v0.0.1

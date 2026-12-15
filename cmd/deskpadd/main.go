@@ -140,6 +140,16 @@ func main() {
 		log.Printf("*** use-mpris is deprecated; set 'playback.control: %s' instead\n", playback.Control)
 	}
 
+	// soloist.* is read regardless of playback.control so the key-expiry warning in /status keeps
+	// working even if playback.control is temporarily switched away from "soloist" (e.g. a rollback).
+	soloist, err := loadSoloistSettings(viper.GetViper())
+	if err != nil {
+		log.Fatalf("invalid soloist configuration: %s\n", err.Error())
+	}
+	if !soloist.KeyIssuedOnSet {
+		log.Printf("*** soloist.key-issued-on is not set; deskpad cannot warn before the Soloist API key expires\n")
+	}
+
 	var mprisConn *dbus.Conn
 	var pulseAudioClient *pulseaudio.Client
 	if playback.Control == playbackControlLocal {
@@ -282,11 +292,13 @@ func main() {
 	var mps *screens.MediaPlayer
 	var linuxMpc *controllers.LinuxMediaPlayer
 	var spotifyMpc *controllers.SpotifyMediaPlayer
+	var soloistMpc *controllers.SoloistMediaPlayer
 	var apiMPC MediaPlayerController
 	var bridgeMPC controllers.BridgeMediaPlayerController
 	var playlistPlaybackController controllers.PlaylistPlaybackController
 
-	if playback.Control == playbackControlLocal {
+	switch playback.Control {
+	case playbackControlLocal:
 		var opts []controllers.LinuxMediaPlayerOption
 		if playback.MPRISPrefix != "" {
 			opts = append(opts, controllers.WithMPRISNamePrefix(playback.MPRISPrefix))
@@ -301,7 +313,22 @@ func main() {
 		apiMPC = linuxMpc
 		bridgeMPC = linuxMpc
 		playlistPlaybackController = linuxMpc
-	} else {
+
+	case playbackControlSoloist:
+		soloistClient, err := controllers.NewSoloistClient(ctx, soloist.WSAddr)
+		if err != nil {
+			log.Fatalf("unable to connect to soloist websocket api at %s: %s\n", soloist.WSAddr, err.Error())
+		}
+		defer soloistClient.Close()
+
+		log.Printf("*** Playback: Soloist control (WebSocket API at %s), Spotify Connect device %q\n", soloist.WSAddr, playback.ConnectDevice)
+		soloistMpc = controllers.NewSoloistMediaPlayer(soloistClient, controllers.NewSpotifyConnect(spotifyClient), playback.ConnectDevice)
+		mps = screens.NewMediaPlayer(hs, soloistMpc)
+		apiMPC = soloistMpc
+		bridgeMPC = soloistMpc
+		playlistPlaybackController = soloistMpc
+
+	default: // playbackControlSpotify
 		log.Printf("*** Playback: Spotify control\n")
 		spotifyMpc = controllers.NewSpotifyMediaPlayer(ctx, spotifyClient)
 		mps = screens.NewMediaPlayer(hs, spotifyMpc)
@@ -462,12 +489,13 @@ func main() {
 	// Set up the API
 	go func() {
 		api := &API{
-			mpc:       apiMPC,
-			mplc:      mplc,
-			mpsc:      mpsc,
-			d:         d,
-			web:       webSurface,
-			authToken: viper.GetString("web.auth-token"),
+			mpc:                apiMPC,
+			mplc:               mplc,
+			mpsc:               mpsc,
+			d:                  d,
+			web:                webSurface,
+			authToken:          viper.GetString("web.auth-token"),
+			soloistKeyIssuedOn: soloist.KeyIssuedOn,
 		}
 
 		mux := http.NewServeMux()

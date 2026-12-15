@@ -63,6 +63,10 @@ type StatusResponse struct {
 	Spotify struct {
 		AuthError string `json:"authError,omitempty"`
 	} `json:"spotify"`
+	Soloist struct {
+		KeyExpiresAt     string `json:"keyExpiresAt,omitempty"`
+		KeyExpiryWarning string `json:"keyExpiryWarning,omitempty"`
+	} `json:"soloist"`
 	// TODO: add playlists
 }
 
@@ -91,6 +95,11 @@ type API struct {
 	d         *deskpad.Deck
 	web       *deskpad.WebSurface
 	authToken string
+
+	// soloistKeyIssuedOn is when the Soloist API key currently in use was generated, from
+	// soloist.key-issued-on. The zero value means it isn't configured, in which case Status reports
+	// no expiry information at all rather than a misleading one.
+	soloistKeyIssuedOn time.Time
 }
 
 func (a *API) Status(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +163,12 @@ func (a *API) Status(w http.ResponseWriter, r *http.Request) {
 			}
 
 			resp.Spotify.AuthError = a.mplc.SpotifyAuthError()
+		}
+
+		if !a.soloistKeyIssuedOn.IsZero() {
+			expiresAt, warning := soloistKeyExpiryWarning(a.soloistKeyIssuedOn, time.Now())
+			resp.Soloist.KeyExpiresAt = expiresAt.Format("2006-01-02")
+			resp.Soloist.KeyExpiryWarning = warning
 		}
 
 		w.Header().Set("Content-Type", "application/json")
