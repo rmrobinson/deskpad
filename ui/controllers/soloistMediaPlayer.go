@@ -14,8 +14,10 @@ import (
 const soloistSeekStepMs = int64(10 * 1000)
 
 // soloistCommandTimeout bounds every call made through SoloistMediaPlayer, mirroring
-// linuxMediaPlayerCallTimeout's role for MPRIS calls.
-const soloistCommandTimeout = soloistCallTimeout
+// linuxMediaPlayerCallTimeout's role and value for MPRIS calls - these run synchronously from the
+// key-press path (AGENTS.md: "Keep key handling fast"), so this is deliberately shorter than
+// soloistCallTimeout, which only bounds dialing/reconnecting.
+const soloistCommandTimeout = linuxMediaPlayerCallTimeout
 
 // SoloistMediaPlayer controls playback on a Spotify Soloist Connect receiver over its local
 // WebSocket API (SoloistClient). It implements the same MediaPlayerController surface

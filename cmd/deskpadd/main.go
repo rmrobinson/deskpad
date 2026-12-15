@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -133,8 +132,17 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid playback configuration: %s\n", err.Error())
 	}
-	if len(playback.Ignored) > 0 {
-		log.Printf("*** %s ignored: they only apply when playback.control is %q\n", strings.Join(playback.Ignored, " and "), playbackControlLocal)
+	// Logged per key, not as one blanket statement, since playback.connect-device applies to both
+	// local and soloist control while playback.mpris-prefix applies to local only.
+	for _, key := range playback.Ignored {
+		switch key {
+		case "playback.connect-device":
+			log.Printf("*** %s ignored: it only applies when playback.control is %q or %q\n", key, playbackControlLocal, playbackControlSoloist)
+		case "playback.mpris-prefix":
+			log.Printf("*** %s ignored: it only applies when playback.control is %q\n", key, playbackControlLocal)
+		default:
+			log.Printf("*** %s ignored\n", key)
+		}
 	}
 	if playback.Legacy {
 		log.Printf("*** use-mpris is deprecated; set 'playback.control: %s' instead\n", playback.Control)
@@ -146,7 +154,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid soloist configuration: %s\n", err.Error())
 	}
-	if !soloist.KeyIssuedOnSet {
+	// Only warn when soloist is actually the active control mode - deployments on "local" or
+	// "spotify" (the overwhelming majority, including every existing one) have no reason to set
+	// soloist.key-issued-on and shouldn't see a warning about it on every startup.
+	if playback.Control == playbackControlSoloist && !soloist.KeyIssuedOnSet {
 		log.Printf("*** soloist.key-issued-on is not set; deskpad cannot warn before the Soloist API key expires\n")
 	}
 

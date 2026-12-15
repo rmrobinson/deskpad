@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -212,6 +213,43 @@ func TestSoloistClientCommandIsBoundedByContext(t *testing.T) {
 	}
 	if elapsed > time.Second {
 		t.Fatalf("Command() took %s to give up, want it bounded by the context deadline", elapsed)
+	}
+}
+
+// TestSoloistClientDoesNotMisattributeStaleReplyAfterTimeout guards against a real race found in
+// review: Soloist's protocol has no correlation id, so a command_result that arrives after its own
+// Command call already gave up via ctx could previously be delivered to a later, unrelated call for
+// the same command name instead. Command now keeps the pending slot (and writeMu) claimed until that
+// stale reply is drained, so no later call can ever receive it.
+func TestSoloistClientDoesNotMisattributeStaleReplyAfterTimeout(t *testing.T) {
+	f := newFakeSoloistServer(t)
+	defer f.close()
+
+	var count int32
+	f.handler = func(cmd map[string]any, conn *websocket.Conn) {
+		if atomic.AddInt32(&count, 1) == 1 {
+			// The first call's reply is slow enough to arrive well after that call's own
+			// context has already given up.
+			time.Sleep(150 * time.Millisecond)
+			conn.WriteJSON(map[string]any{"type": "command_result", "command": cmd["command"]})
+			return
+		}
+		conn.WriteJSON(map[string]any{"type": "error", "message": "second call failed"})
+	}
+
+	c := newTestSoloistClient(t, f)
+
+	firstCtx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := c.Command(firstCtx, "play", nil); err == nil {
+		t.Fatalf("first Command() = nil error, want a timeout since the server hasn't replied yet")
+	}
+
+	secondCtx, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	err := c.Command(secondCtx, "play", nil)
+	if err == nil || !strings.Contains(err.Error(), "second call failed") {
+		t.Fatalf("second Command() error = %v, want it to contain the second call's own error, not the first call's stale reply", err)
 	}
 }
 

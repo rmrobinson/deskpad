@@ -165,6 +165,12 @@ func (c *SoloistClient) Close() error {
 		close(c.closed)
 	}
 
+	// Fail fast rather than making a caller - or Command's own timeout-drain goroutine - wait
+	// out the rest of its timeout: readLoop's own error path skips resolvePending once closed is
+	// already closed, since that path exists to report unexpected disconnects, not a deliberate
+	// shutdown.
+	c.resolvePending("", errors.New("soloist: client closed"))
+
 	c.connMu.Lock()
 	conn := c.conn
 	c.connMu.Unlock()
@@ -187,19 +193,25 @@ func (c *SoloistClient) currentConn() *websocket.Conn {
 // set_volume takes a top-level "volume", not {"params":{"volume":N}}).
 func (c *SoloistClient) Command(ctx context.Context, command string, fields map[string]any) error {
 	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
 
 	respCh := make(chan error, 1)
 	c.pendingMu.Lock()
 	c.pendingCommand = command
 	c.pendingCh = respCh
 	c.pendingMu.Unlock()
-	defer func() {
+
+	// release frees the pending slot and writeMu for the next Command call. It only clears the
+	// slot if it's still pointing at respCh: see the ctx.Done() case below for why that guard
+	// matters.
+	release := func() {
 		c.pendingMu.Lock()
-		c.pendingCh = nil
-		c.pendingCommand = ""
+		if c.pendingCh == respCh {
+			c.pendingCh = nil
+			c.pendingCommand = ""
+		}
 		c.pendingMu.Unlock()
-	}()
+		c.writeMu.Unlock()
+	}
 
 	envelope := map[string]any{"type": "command", "command": command}
 	for k, v := range fields {
@@ -207,30 +219,49 @@ func (c *SoloistClient) Command(ctx context.Context, command string, fields map[
 	}
 	b, err := json.Marshal(envelope)
 	if err != nil {
+		release()
 		return fmt.Errorf("marshal soloist command %s: %w", command, err)
 	}
 
 	conn := c.currentConn()
 	if conn == nil {
+		release()
 		return errors.New("soloist: not connected")
 	}
 	if err := conn.WriteMessage(websocket.TextMessage, b); err != nil {
+		release()
 		return fmt.Errorf("soloist: write %s: %w", command, err)
 	}
 
 	select {
 	case err := <-respCh:
+		release()
 		return err
 	case <-ctx.Done():
+		// The caller is giving up, but Soloist (confirmed against the real protocol: no
+		// correlation id exists) may still send a reply naming this same command. If we freed
+		// the slot now, a later Command call for the same command name could have its own,
+		// genuine reply misattributed to this abandoned one. Instead keep writeMu held - so no
+		// new Command can even start - until this reply is drained or a hard upper bound
+		// elapses, bounding the race this protocol can't fully rule out rather than leaving it
+		// wide open.
+		go func() {
+			select {
+			case <-respCh:
+			case <-time.After(soloistCallTimeout):
+			}
+			release()
+		}()
 		return ctx.Err()
 	}
 }
 
 // resolvePending delivers err to the command currently waiting in Command, if any. requireCommand,
 // when non-empty, only delivers if it matches the command Command is waiting on - this guards against
-// a stray late command_result (one whose Command call already gave up via ctx) being misdelivered to
-// a different, unrelated call that started afterward. Soloist's error messages don't name a command at
-// all, so callers pass "" for those and rely on strict one-at-a-time serialization instead.
+// a stray late command_result being misdelivered to a different, unrelated call that started
+// afterward (see the ctx.Done() case in Command for the primary defense against that). Soloist's
+// error messages don't name a command at all, so callers pass "" for those and rely on strict
+// one-at-a-time serialization instead.
 func (c *SoloistClient) resolvePending(requireCommand string, err error) {
 	c.pendingMu.Lock()
 	ch := c.pendingCh
