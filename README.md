@@ -12,6 +12,9 @@ See [AGENTS.md](AGENTS.md) for the code layout, HTTP API, configuration referenc
 
 ```mermaid
 flowchart TB
+  accTitle: deskpad architecture
+  accDescr: Clients connect to deskpadd. A local Stream Deck uses HID through StreamDeckSurface; the browser and deskpad-surface use the HTTP API, which sends key presses to the Deck and streams snapshots from WebSurface. The Deck routes key presses to the active screen, screens call controllers, and controllers talk to Spotify, MPRIS, PulseAudio, BlueZ, the Timebox, weather-server and house bridges. A house aggregator controls deskpadd through the Bridge gRPC server, which changes screens on the Deck and drives the media controllers.
+
   subgraph Clients
     direction LR
     SD["Stream Deck<br/>USB on the daemon host"]
@@ -30,7 +33,7 @@ flowchart TB
     CTL["Controllers<br/>integrations,<br/>cached state"]
   end
 
-  subgraph Integrations
+  subgraph Integrations["Integrations (dashed: optional or local mode only)"]
     direction LR
     SPOT["Spotify<br/>Web API"]
     MPRIS["MPRIS player<br/>spotifyd, D-Bus"]
@@ -45,21 +48,24 @@ flowchart TB
   WEB <-->|HTTP + SSE| API
   SURF <-->|HTTP + SSE| API
   AGG -->|"gRPC, mTLS"| BR
-  API --- WS
-  SDS <--> DECK
-  WS <--> DECK
+  SDS -->|key press| DECK
+  API -->|key press| DECK
+  DECK -->|snapshots| SDS
+  DECK -->|snapshots| WS
+  API -->|subscribe| WS
   BR -->|"change screen"| DECK
   BR -->|"media, volume"| CTL
   DECK -->|key press| SCR
   SCR --> CTL
-  CTL --> SPOT & MPRIS & PA & BLUEZ & TB & WX & HB
+  CTL --> SPOT
+  CTL -.-> MPRIS & PA & BLUEZ & TB & WX & HB
 ```
 
 - **Clients** paint the key grid and send key presses. A locally attached Stream Deck talks HID to
-  `StreamDeckSurface`. The web UI and `deskpad-surface` (a Stream Deck on another machine) use the HTTP API, which
-  `WebSurface` backs with the current snapshot and an SSE stream.
-- **Deck** owns the active screen. It sends key presses to that screen and pushes every redraw to all surfaces at
-  once, so all clients always show the same thing.
+  `StreamDeckSurface`. The web UI and `deskpad-surface` (a Stream Deck on another machine) use the HTTP API: key
+  presses go straight to the Deck, and the grid comes back from `WebSurface` as a snapshot plus an SSE stream.
+- **Deck** owns the active screen. It sends every key press, whichever surface it came from, to that screen and
+  pushes every redraw to all surfaces at once, so all clients always show the same thing.
 - **Screens** are views: they map each key to an image and an action. **Controllers** do the actual work, calling
   out to the integrations and caching their state.
 - **Bridge** is the reverse direction. It lets a house aggregator control this deskpad as a media player device
@@ -82,7 +88,9 @@ flowchart TB
 - **Remote Stream Deck**: drive a Stream Deck plugged into a different machine (see
   [Remote Stream Deck](#remote-stream-deck)).
 
-Every integration except Spotify is optional and is skipped when its config block is missing.
+Every integration except Spotify is optional and is skipped when its config block is missing. Once configured,
+the local hardware ones (Stream Deck, Timebox, Bluetooth adapter, and D-Bus/PulseAudio under `local` control) must be
+reachable at startup or deskpadd exits; the network clients (weather, house) log the failure and carry on without it.
 
 ## Getting started
 
@@ -224,3 +232,7 @@ daemon when `DESKPAD_SMOKE_SERVER` is set to its base URL.
 The house gRPC bindings are vendored in [housepb/](housepb) (wired in with a `replace` in `go.mod`), because the
 upstream house repository doesn't commit its generated Go code. Regenerate them with
 [scripts/gen-housepb.sh](scripts/gen-housepb.sh) when the upstream `.proto` files change.
+
+## License
+
+See [LICENSE](LICENSE).

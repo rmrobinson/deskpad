@@ -1,6 +1,21 @@
 # AGENTS.md
 
-Guidance for coding agents working in this repository.
+Guidance for coding agents working in this repository. User-facing docs, including the architecture diagram, are in
+`README.md`.
+
+## Quick Reference
+
+```sh
+go build ./...                 # compile everything (make build / make build-surface write bin/)
+go test ./...                  # unit tests; D-Bus and live-daemon tests skip themselves when unavailable
+go vet ./...
+gofmt -l .                     # must print nothing
+```
+
+- Work on a branch and open a PR; `main` is protected and requires one. Don't commit or push directly to `main`.
+- Never commit `cmd/deskpadd/deskpad.yaml`, `token.json`, `.env`, or real tokens, hostnames, or device addresses.
+- When you change behaviour, config keys, endpoints, or how components connect, update `README.md` (including its
+  Mermaid diagrams), this file, and `cmd/deskpadd/example_config.yaml` in the same change.
 
 ## Project Purpose
 
@@ -165,7 +180,7 @@ go vet ./...
 
 Notes on the test suite:
 
-- The D-Bus tests in `ui/controllers` (`linuxMediaPlayer_dbus_test.go`) run fake MPRIS players on a real session bus and skip themselves when none is available, so they are skipped on macOS.
+- The D-Bus tests in `ui/controllers` (`linuxMediaPlayer_dbus_test.go`) run fake MPRIS players on a real session bus and skip themselves when none is reachable (typically on macOS and in CI containers). A green run without a session bus has not exercised them.
 - `cmd/deskpad-surface`'s `TestAgainstLiveDaemon` is skipped unless `DESKPAD_SMOKE_SERVER` is set to a running daemon's base URL.
 - `./...` does not cover `housepb`, which is its own module.
 
@@ -181,6 +196,7 @@ Hardware-dependent behavior may require a connected Stream Deck, Bluetooth adapt
 
 - `TODO.md` tracks planned work including Stream Deck dimension support, Timebox, playlist, playback, and known bugs.
 - The Stream Deck HID library needs the target's `libudev` headers, so `deskpadd` and `deskpad-surface` are built on the machine they run on rather than cross-compiled (see `deploy/README.md`).
+- Startup failure policy: a configured local hardware integration (Stream Deck, Timebox, Bluetooth adapter, D-Bus/PulseAudio under `local`) that can't be reached is fatal; so is failing to listen on `bridge.addr`. Outbound network clients (weather, house rooms) log and continue. The HTTP API is the odd one out: a listen failure on `web.addr` is only logged, leaving the daemon up without its web UI. Keep new integrations consistent with this policy.
 - Be careful with nil optional integrations. Spotify playback control is used only when `playback.control` is `spotify`; there is no automatic fallback between the two modes.
 - When adding API surface, keep response types JSON-tagged and avoid leaking internal controller types directly.
 - When touching Spotify auth, preserve OAuth state validation and keep token file permissions restrictive.
