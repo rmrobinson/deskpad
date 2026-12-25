@@ -5,8 +5,112 @@ deskpad turns a button grid into a control surface for the media and devices aro
 Both are equal clients of one control model, and the daemon, `cmd/deskpadd`, wires them to optional integrations
 (Spotify and Linux media control, weather, a Divoom Timebox, Bluetooth settings, house device control).
 
-See [AGENTS.md](AGENTS.md) for the code layout, HTTP API and contributor guidance, and
+See [AGENTS.md](AGENTS.md) for the code layout, HTTP API, configuration reference and contributor guidance, and
 [cmd/deskpadd/example_config.yaml](cmd/deskpadd/example_config.yaml) for a full configuration.
+
+## How it fits together
+
+```mermaid
+flowchart TB
+  subgraph Clients
+    direction LR
+    SD["Stream Deck<br/>USB on the daemon host"]
+    WEB["Browser / PWA"]
+    SURF["deskpad-surface<br/>+ Stream Deck on another host"]
+    AGG["house aggregator"]
+  end
+
+  subgraph DP["deskpadd"]
+    SDS["StreamDeckSurface"]
+    API["HTTP API :1337<br/>web UI, /api/ui/"]
+    WS["WebSurface<br/>snapshot, SSE"]
+    BR["Bridge<br/>gRPC server"]
+    DECK["Deck<br/>event loop,<br/>active screen"]
+    SCR["Screens<br/>key images,<br/>key actions"]
+    CTL["Controllers<br/>integrations,<br/>cached state"]
+  end
+
+  subgraph Integrations
+    direction LR
+    SPOT["Spotify<br/>Web API"]
+    MPRIS["MPRIS player<br/>spotifyd, D-Bus"]
+    PA["PulseAudio"]
+    BLUEZ["BlueZ<br/>D-Bus"]
+    TB["Divoom Timebox<br/>Bluetooth"]
+    WX["weather-server<br/>gRPC"]
+    HB["house bridge<br/>gRPC, mTLS"]
+  end
+
+  SD <-->|HID| SDS
+  WEB <-->|HTTP + SSE| API
+  SURF <-->|HTTP + SSE| API
+  AGG -->|"gRPC, mTLS"| BR
+  API --- WS
+  SDS <--> DECK
+  WS <--> DECK
+  BR -->|"change screen"| DECK
+  BR -->|"media, volume"| CTL
+  DECK -->|key press| SCR
+  SCR --> CTL
+  CTL --> SPOT & MPRIS & PA & BLUEZ & TB & WX & HB
+```
+
+- **Clients** paint the key grid and send key presses. A locally attached Stream Deck talks HID to
+  `StreamDeckSurface`. The web UI and `deskpad-surface` (a Stream Deck on another machine) use the HTTP API, which
+  `WebSurface` backs with the current snapshot and an SSE stream.
+- **Deck** owns the active screen. It sends key presses to that screen and pushes every redraw to all surfaces at
+  once, so all clients always show the same thing.
+- **Screens** are views: they map each key to an image and an action. **Controllers** do the actual work, calling
+  out to the integrations and caching their state.
+- **Bridge** is the reverse direction. It lets a house aggregator control this deskpad as a media player device
+  (playback, volume, and the active screen). The *house bridge* in the integrations row is the opposite role:
+  deskpad as a client, controlling other devices from its house screens.
+
+## Features
+
+- **Media playback**: play/pause, skip, seek and volume, plus a playlist screen populated from `media-playlists`.
+  Driven either entirely through the Spotify Web API or locally over MPRIS and PulseAudio (see
+  [How playback works](#how-playback-works)).
+- **Audio output selection**: switch between PulseAudio sinks, or Spotify Connect devices when PulseAudio isn't in use.
+- **Bluetooth**: device settings through BlueZ.
+- **Weather**: current conditions from a weather-server gRPC endpoint.
+- **Divoom Timebox**: clock, temperature, weather and scoreboard display over Bluetooth.
+- **House devices**: per-room device list and control screens, talking to a house bridge or aggregator over gRPC.
+- **House bridge server**: exposes this deskpad itself to a house aggregator as a media player device (playback,
+  volume, and the active screen).
+- **Web UI and API**: a browser/PWA mirror of the grid plus a small JSON and SSE API on `web.addr` (default `:1337`).
+- **Remote Stream Deck**: drive a Stream Deck plugged into a different machine (see
+  [Remote Stream Deck](#remote-stream-deck)).
+
+Every integration except Spotify is optional and is skipped when its config block is missing.
+
+## Getting started
+
+1. **Install Go** at the version in [go.mod](go.mod). On Linux the Stream Deck's HID library also needs the
+   `libudev` development headers.
+2. **Create a Spotify app** in the Spotify developer dashboard and add `http://127.0.0.1:8037/completeLogin` as a
+   redirect URI. Export its credentials; they are read by the Spotify client library for both login and token
+   refresh:
+
+   ```sh
+   export SPOTIFY_ID=...
+   export SPOTIFY_SECRET=...
+   ```
+
+3. **Write a config.** Copy [cmd/deskpadd/example_config.yaml](cmd/deskpadd/example_config.yaml) to
+   `~/.deskpad/deskpad.yaml` (or `deskpad.yaml` in the directory you run from) and delete the blocks for
+   integrations you don't use. Set `use-streamdeck: false` if there is no Stream Deck attached.
+4. **Run it and log in.**
+
+   ```sh
+   cd cmd/deskpadd
+   go run .
+   ```
+
+   On first start deskpadd prints a Spotify login URL and listens on `127.0.0.1:8037` for the redirect. The token
+   is saved as `token.json` (mode `0600`) in the working directory and reused, and refreshed, after that.
+5. **Open the web UI** at `http://localhost:1337/`. Key presses from the browser are disabled until
+   `web.auth-token` is set; enter the same token in the page's *Write token* field.
 
 ## How playback works
 
@@ -108,9 +212,15 @@ presses back. The daemon and all its integrations stay where they are. See [depl
 ## Build and test
 
 ```sh
-go build ./cmd/deskpadd
-go test ./...
+make build           # bin/deskpadd
+make build-surface   # bin/deskpad-surface
+make test            # go test ./...
 ```
 
 The D-Bus integration tests in `ui/controllers` run fake MPRIS players on a real session bus and skip themselves
-when none is available.
+when none is available. `cmd/deskpad-surface`'s `TestAgainstLiveDaemon` checks the surface API against a running
+daemon when `DESKPAD_SMOKE_SERVER` is set to its base URL.
+
+The house gRPC bindings are vendored in [housepb/](housepb) (wired in with a `replace` in `go.mod`), because the
+upstream house repository doesn't commit its generated Go code. Regenerate them with
+[scripts/gen-housepb.sh](scripts/gen-housepb.sh) when the upstream `.proto` files change.

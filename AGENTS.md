@@ -13,6 +13,7 @@ The daemon in `cmd/deskpadd` wires control surfaces to optional integrations:
 - Bluetooth device settings through BlueZ.
 - Divoom Timebox display control, including clock, temperature, and weather display.
 - A weather gRPC integration (weather-server) for current conditions.
+- House device control screens, one device-list/device-control pair per configured room, talking to a house bridge or aggregator over gRPC.
 - An HTTP server (default `:1337`) serving the web UI and a JSON API.
 - A house bridge gRPC server (`bridge.addr`, optional) exposing this DeskPad instance itself as a house `MediaPlayer` device - its local media playback, volume, and screen selection - so a house aggregator can control it. This is the server side of the house protocol; the `House` controller (used by the house device screens) is the client side, talking to other bridges. The two are deliberately separate roles for now - see `ui/controllers/bridge.go`.
 
@@ -33,7 +34,10 @@ The daemon in `cmd/deskpadd` wires control surfaces to optional integrations:
 - `ui/controllers`: Integration-facing controllers. These own external service calls and cached state.
 - `ui/screens`: Button-grid screen implementations and embedded 72x72 assets.
 - `ui/screens/assets`: Embedded PNG icons and font files.
-- `example_config.yaml`: Example daemon configuration.
+- `cmd/deskpadd/example_config.yaml`: Example daemon configuration; the schema reference.
+- `housepb/`: Vendored Go bindings for the house gRPC API, a separate module wired in with a `replace` in `go.mod` (upstream doesn't commit generated code). Regenerate with `scripts/gen-housepb.sh`; don't hand-edit.
+- `deploy/`: Linux deployment — systemd `--user` units and install script for `deskpadd`, plus `deploy/spotifyd` (build spotifyd as a `.deb`) and `deploy/surface` (run `deskpad-surface` next to a remote Stream Deck).
+- `README.md`: User-facing overview, the overall architecture diagram, getting started, and the playback diagrams. Keep it in sync when behaviour it describes changes.
 
 ## Architecture Standards
 
@@ -75,7 +79,7 @@ The daemon listens on the address from `web.addr` (default `:1337`). All endpoin
 | `/status` | GET | JSON status: current screen, media player state, audio outputs. |
 | `/api/ui/state` | GET | JSON snapshot of the current surface grid (screen name, rows, columns, base64-PNG keys). |
 | `/api/ui/events` | GET | SSE stream of surface snapshots; heartbeat every 30 s. |
-| `/api/ui/keys/{id}/press` | POST | Simulate a key press (`{"type":"short"\|"long"}`). Requires `Authorization: Bearer <token>` when `web.auth-token` is set. |
+| `/api/ui/keys/{id}/press` | POST | Simulate a key press (`{"type":"short"\|"long"}`). Requires `Authorization: Bearer <token>` matching `web.auth-token`; rejected outright when that is empty. |
 
 The `UIStateResponse` type encodes each key image as a `data:image/png;base64,…` data URL so the browser can render them directly.
 
@@ -92,7 +96,7 @@ When `bridge.addr` is set, the daemon also runs a gRPC server implementing the h
 
 ## Coding Standards
 
-- Target Go `1.22.x`, matching `go.mod`.
+- Target the Go version declared in `go.mod`.
 - Run `gofmt` on changed Go files.
 - Prefer standard Go error handling and `log.Printf` for recoverable integration failures.
 - Use `log.Fatalf` only for startup failures or states where the daemon cannot reasonably continue.
@@ -122,7 +126,7 @@ The daemon uses Viper and looks for `deskpad.yaml` in:
 - `$HOME/.deskpad`
 - the current working directory
 
-Use `cmd/deskpadd/example_config.yaml` as the schema reference. Feature blocks are optional where the daemon checks for missing values, but Spotify setup is currently part of startup.
+Use `cmd/deskpadd/example_config.yaml` as the schema reference. Feature blocks are optional where the daemon checks for missing values, but Spotify setup is currently part of startup: it needs `SPOTIFY_ID`/`SPOTIFY_SECRET` in the environment (read by `zmb3/spotify`'s auth package, see `deploy/deskpadd.env.example`) and a `token.json` in the working directory, created by an interactive login on `127.0.0.1:8037` the first time.
 
 Notable config keys:
 - `use-streamdeck`: bool — attach to a physical Stream Deck.
@@ -153,10 +157,17 @@ Sensitive or machine-local config and OAuth token files are ignored by git. Do n
 From the repository root:
 
 ```sh
-go test ./...
+go test ./...   # or: make test
+go vet ./...
 ```
 
-There are currently no test files, so this command mostly provides compile coverage across the packages.
+`make build` and `make build-surface` write `bin/deskpadd` and `bin/deskpad-surface`.
+
+Notes on the test suite:
+
+- The D-Bus tests in `ui/controllers` (`linuxMediaPlayer_dbus_test.go`) run fake MPRIS players on a real session bus and skip themselves when none is available, so they are skipped on macOS.
+- `cmd/deskpad-surface`'s `TestAgainstLiveDaemon` is skipped unless `DESKPAD_SMOKE_SERVER` is set to a running daemon's base URL.
+- `./...` does not cover `housepb`, which is its own module.
 
 For daemon startup checks, run from `cmd/deskpadd` with a local `deskpad.yaml`:
 
@@ -169,6 +180,7 @@ Hardware-dependent behavior may require a connected Stream Deck, Bluetooth adapt
 ## Development Notes
 
 - `TODO.md` tracks planned work including Stream Deck dimension support, Timebox, playlist, playback, and known bugs.
+- The Stream Deck HID library needs the target's `libudev` headers, so `deskpadd` and `deskpad-surface` are built on the machine they run on rather than cross-compiled (see `deploy/README.md`).
 - Be careful with nil optional integrations. Spotify playback control is used only when `playback.control` is `spotify`; there is no automatic fallback between the two modes.
 - When adding API surface, keep response types JSON-tagged and avoid leaking internal controller types directly.
 - When touching Spotify auth, preserve OAuth state validation and keep token file permissions restrictive.
