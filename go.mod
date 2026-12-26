@@ -1,6 +1,6 @@
 module github.com/rmrobinson/deskpad
 
-go 1.26.4
+go 1.26.12
 
 require (
 	github.com/Luzifer/streamdeck v1.7.1
@@ -16,10 +16,10 @@ require (
 	github.com/rmrobinson/weather-server v0.0.0-20260613201254-86bb87cdfd2e
 	github.com/spf13/viper v1.19.0
 	github.com/zmb3/spotify/v2 v2.4.2
-	golang.org/x/image v0.25.0
-	golang.org/x/oauth2 v0.36.0
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20260226221140-a57be14db171
-	google.golang.org/grpc v1.81.1
+	golang.org/x/image v0.49.0
+	golang.org/x/oauth2 v0.37.0
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459
+	google.golang.org/grpc v1.86.0
 )
 
 // github.com/rmrobinson/house builds its api/* packages' Go code via Bazel
@@ -50,10 +50,10 @@ require (
 	github.com/subosito/gotenv v1.6.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/exp v0.0.0-20260212183809-81e46e3db34a // indirect
-	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
-	golang.org/x/text v0.42.0 // indirect
-	google.golang.org/protobuf v1.36.11 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
+	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/ini.v1 v1.67.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

@@ -9,11 +9,16 @@ Guidance for coding agents working in this repository. User-facing docs, includi
 go build ./...                 # compile everything (make build / make build-surface write bin/)
 go test ./...                  # unit tests; D-Bus and live-daemon tests skip themselves when unavailable
 go vet ./...
-gofmt -l .                     # must print nothing
+make lint                      # golangci-lint, includes gofmt (config in .golangci.yml); make fmt applies it
+make check                     # everything CI runs, except D-Bus tests skip without a session bus
 ```
 
-- Work on a branch and open a PR; `main` is protected and requires one. Don't commit or push directly to `main`.
-- CI (`.github/workflows/ci.yml`) runs on every PR: `gofmt`, `go mod tidy -diff` (root and `housepb`), `go vet`, build, and `go test -race` under `dbus-run-session` with `DESKPAD_REQUIRE_DBUS=1`, so the MPRIS tests fail rather than skip if the bus is missing. Run the same checks locally before pushing.
+- Work on a branch and merge through a GitHub pull request. `main` is protected: PRs are squash-merged only, the branch must be up to date, and the `CI` check must pass.
+- The PR title and body become the commit message on `main`. Keep subjects short, imperative, and capitalized.
+- Ask for explicit approval before running `git commit`.
+- Never commit agent memory or local agent config (`memory/`, `MEMORY.md`, `.claude/`, `CLAUDE.local.md`) or `.env` files. They are gitignored, and CI fails if any are tracked. Durable project knowledge belongs in this file or `docs/`.
+- `AGENTS.md` is the source of truth for agent guidance; `CLAUDE.md` only imports it.
+- CI (`.github/workflows/ci.yml`) runs on every PR: golangci-lint (including gofmt), `govulncheck`, `go mod tidy -diff` (root and `housepb`), `go vet`, build, and `go test -race` under `dbus-run-session` with `DESKPAD_REQUIRE_DBUS=1`, so the MPRIS tests fail rather than skip if the bus is missing. Run the same checks locally before pushing.
 - Never commit `cmd/deskpadd/deskpad.yaml`, `token.json`, `.env`, or real tokens, hostnames, or device addresses.
 - When you change behaviour, config keys, endpoints, or how components connect, update `README.md` (including its
   Mermaid diagrams), this file, and `cmd/deskpadd/example_config.yaml` in the same change.

@@ -43,10 +43,6 @@ func strokeCircle(img *image.RGBA, cx, cy, r, thickness int, col color.Color) {
 	fillCircle(img, cx, cy, r-thickness, img.At(0, 0))
 }
 
-func fillRect(img *image.RGBA, x0, y0, x1, y1 int, col color.Color) {
-	draw.Draw(img, image.Rect(x0, y0, x1, y1), image.NewUniform(col), image.Point{}, draw.Src)
-}
-
 // overlayAsset draws the asset at assetPath over img at full opacity.
 func overlayAsset(img *image.RGBA, assetPath string) *image.RGBA {
 	return overlayAssetDimmed(img, assetPath, 0xff)

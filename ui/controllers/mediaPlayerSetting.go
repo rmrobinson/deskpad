@@ -135,7 +135,9 @@ func (mps *MediaPlayerSetting) RefreshAudioOutputs(ctx context.Context) error {
 func (mps *MediaPlayerSetting) SelectAudioOutput(ctx context.Context, deviceID string) {
 	if mps.paClient != nil {
 		// Set the default sink in PulseAudio
-		mps.paClient.SetDefaultSink(deviceID)
+		if err := mps.paClient.SetDefaultSink(deviceID); err != nil {
+			log.Printf("error setting default audio output: %s\n", err.Error())
+		}
 	} else {
 		// Transfer playback to the supplied device ID
 		err := mps.spotifyClient.TransferPlayback(ctx, spotify.ID(deviceID), true)

@@ -1,6 +1,10 @@
 package controllers
 
-import "github.com/rmrobinson/timebox"
+import (
+	"log"
+
+	"github.com/rmrobinson/timebox"
+)
 
 type HomeDisplay int
 
@@ -27,7 +31,9 @@ func NewHome(tbc *timebox.Conn) *Home {
 // DisplayClock displays the clock on the Timebox, if available.
 func (hc *Home) DisplayClock() {
 	if hc.tbc != nil {
-		hc.tbc.DisplayClock(true)
+		if err := hc.tbc.DisplayClock(true); err != nil {
+			log.Printf("error displaying clock on timebox: %s\n", err.Error())
+		}
 	}
 	hc.currDisplay = HomeDisplayClock
 }
@@ -35,7 +41,9 @@ func (hc *Home) DisplayClock() {
 // DisplayTemperature displays the temperature on the Timebox, if available.
 func (hc *Home) DisplayTemperature() {
 	if hc.tbc != nil {
-		hc.tbc.DisplayTemperature(true)
+		if err := hc.tbc.DisplayTemperature(true); err != nil {
+			log.Printf("error displaying temperature on timebox: %s\n", err.Error())
+		}
 	}
 	hc.currDisplay = HomeDisplayTemperature
 }

@@ -157,7 +157,9 @@ func (a *API) Status(w http.ResponseWriter, r *http.Request) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		if err := json.NewEncoder(w).Encode(resp); err != nil {
+			log.Printf("error writing response: %s\n", err.Error())
+		}
 
 	case http.MethodOptions:
 		w.Header().Set("Allow", "GET, OPTIONS")
@@ -392,7 +394,9 @@ func imageDataURL(img image.Image) (string, error) {
 
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("error writing response: %s\n", err.Error())
+	}
 }
 
 func serveEmbeddedFile(w http.ResponseWriter, name string) {
@@ -402,5 +406,7 @@ func serveEmbeddedFile(w http.ResponseWriter, name string) {
 		return
 	}
 
-	w.Write(data)
+	if _, err := w.Write(data); err != nil {
+		log.Printf("error writing web asset: %s\n", err.Error())
+	}
 }

@@ -120,7 +120,9 @@ func (bs *BluetoothSetting) KeyPressed(ctx context.Context, id int, t deskpad.Ke
 			NewScreen: bs.homeScreen,
 		}, nil
 	} else if id == bluetoothSettingRefreshKeyID {
-		bs.controller.RefreshDevices(ctx)
+		if err := bs.controller.RefreshDevices(ctx); err != nil {
+			log.Printf("error refreshing bluetooth devices: %s\n", err.Error())
+		}
 		return deskpad.KeyPressAction{
 			Action: deskpad.KeyPressActionRefreshScreen,
 		}, nil
@@ -138,7 +140,9 @@ func (bs *BluetoothSetting) KeyPressed(ctx context.Context, id int, t deskpad.Ke
 
 	deviceIdx := keyIDToDeviceIdx(id)
 	if d := bs.devices[deviceIdx]; !d.Connected() {
-		bs.controller.ConnectDevice(bs.devices[deviceIdx])
+		if err := bs.controller.ConnectDevice(bs.devices[deviceIdx]); err != nil {
+			log.Printf("error connecting bluetooth device: %s\n", err.Error())
+		}
 	}
 
 	return deskpad.KeyPressAction{
