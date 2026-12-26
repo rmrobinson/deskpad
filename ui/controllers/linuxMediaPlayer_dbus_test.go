@@ -15,7 +15,17 @@ import (
 )
 
 // These tests run fake MPRIS players on a real D-Bus session bus. They are skipped when no session bus is reachable
-// (e.g. CI, macOS).
+// (e.g. macOS), unless DESKPAD_REQUIRE_DBUS is set, which CI does so that a missing bus fails the run instead of
+// silently skipping these tests.
+
+// skipWithoutDBus skips the test, or fails it when DESKPAD_REQUIRE_DBUS is set.
+func skipWithoutDBus(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("DESKPAD_REQUIRE_DBUS") != "" {
+		t.Fatalf(format, args...)
+	}
+	t.Skipf(format, args...)
+}
 
 const fakeMPRISPlayerInterface = "org.mpris.MediaPlayer2.Player"
 
@@ -66,15 +76,15 @@ func startFakeMPRISPlayer(t *testing.T, status string, onPlay func()) (string, *
 
 	conn, err := dbus.SessionBusPrivate()
 	if err != nil {
-		t.Skipf("no D-Bus session bus: %s", err)
+		skipWithoutDBus(t, "no D-Bus session bus: %s", err)
 	}
 	if err := conn.Auth(nil); err != nil {
 		conn.Close()
-		t.Skipf("unable to authenticate to D-Bus session bus: %s", err)
+		skipWithoutDBus(t, "unable to authenticate to D-Bus session bus: %s", err)
 	}
 	if err := conn.Hello(); err != nil {
 		conn.Close()
-		t.Skipf("unable to say hello to D-Bus session bus: %s", err)
+		skipWithoutDBus(t, "unable to say hello to D-Bus session bus: %s", err)
 	}
 	t.Cleanup(func() { conn.Close() })
 
@@ -103,7 +113,7 @@ func newTestController(t *testing.T, opts ...LinuxMediaPlayerOption) *LinuxMedia
 
 	conn, err := dbus.SessionBus()
 	if err != nil {
-		t.Skipf("no D-Bus session bus: %s", err)
+		skipWithoutDBus(t, "no D-Bus session bus: %s", err)
 	}
 
 	return NewLinuxMediaPlayer(conn, nil, opts...)
@@ -219,15 +229,15 @@ func TestPlayerFoundWhenItAppearsAfterStartup(t *testing.T) {
 
 	conn, err := dbus.SessionBusPrivate()
 	if err != nil {
-		t.Skipf("no D-Bus session bus: %s", err)
+		skipWithoutDBus(t, "no D-Bus session bus: %s", err)
 	}
 	if err := conn.Auth(nil); err != nil {
 		conn.Close()
-		t.Skipf("unable to authenticate: %s", err)
+		skipWithoutDBus(t, "unable to authenticate: %s", err)
 	}
 	if err := conn.Hello(); err != nil {
 		conn.Close()
-		t.Skipf("unable to hello: %s", err)
+		skipWithoutDBus(t, "unable to hello: %s", err)
 	}
 	t.Cleanup(func() { conn.Close() })
 

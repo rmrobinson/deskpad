@@ -59,4 +59,7 @@ jobs:
           (cd housepb && go build ./...)
 
       - name: Test
+        env:
+          # Fail, rather than skip, the MPRIS tests if the session bus is missing.
+          DESKPAD_REQUIRE_DBUS: "1"
         run: dbus-run-session -- go test -race -count=1 ./...
