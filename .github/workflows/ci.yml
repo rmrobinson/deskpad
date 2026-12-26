@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # A developer's go.work (if any) must never influence CI.
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            housepb/go.sum
+
+      # libudev-dev: the Stream Deck HID library (go-hid) builds hidapi with cgo.
+      # dbus: gives the MPRIS tests a real session bus instead of skipping them.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libudev-dev dbus
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go mod tidy
+        run: |
+          go mod tidy -diff
+          (cd housepb && go mod tidy -diff)
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Build
+        run: |
+          go build ./...
+          (cd housepb && go build ./...)
+
+      - name: Test
+        run: dbus-run-session -- go test -race -count=1 ./...
