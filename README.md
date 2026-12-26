@@ -226,7 +226,8 @@ make test            # go test ./...
 ```
 
 The D-Bus integration tests in `ui/controllers` run fake MPRIS players on a real session bus and skip themselves
-when none is available. `cmd/deskpad-surface`'s `TestAgainstLiveDaemon` checks the surface API against a running
+when none is available (set `DESKPAD_REQUIRE_DBUS=1` to make that a failure). CI runs the same checks on every PR,
+with a session bus, so they always run there. `cmd/deskpad-surface`'s `TestAgainstLiveDaemon` checks the surface API against a running
 daemon when `DESKPAD_SMOKE_SERVER` is set to its base URL.
 
 The house gRPC bindings are vendored in [housepb/](housepb) (wired in with a `replace` in `go.mod`), because the

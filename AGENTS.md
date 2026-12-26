@@ -13,6 +13,7 @@ gofmt -l .                     # must print nothing
 ```
 
 - Work on a branch and open a PR; `main` is protected and requires one. Don't commit or push directly to `main`.
+- CI (`.github/workflows/ci.yml`) runs on every PR: `gofmt`, `go mod tidy -diff` (root and `housepb`), `go vet`, build, and `go test -race` under `dbus-run-session` with `DESKPAD_REQUIRE_DBUS=1`, so the MPRIS tests fail rather than skip if the bus is missing. Run the same checks locally before pushing.
 - Never commit `cmd/deskpadd/deskpad.yaml`, `token.json`, `.env`, or real tokens, hostnames, or device addresses.
 - When you change behaviour, config keys, endpoints, or how components connect, update `README.md` (including its
   Mermaid diagrams), this file, and `cmd/deskpadd/example_config.yaml` in the same change.
@@ -180,7 +181,7 @@ go vet ./...
 
 Notes on the test suite:
 
-- The D-Bus tests in `ui/controllers` (`linuxMediaPlayer_dbus_test.go`) run fake MPRIS players on a real session bus and skip themselves when none is reachable (typically on macOS and in CI containers). A green run without a session bus has not exercised them.
+- The D-Bus tests in `ui/controllers` (`linuxMediaPlayer_dbus_test.go`) run fake MPRIS players on a real session bus and skip themselves when none is reachable (typically on macOS). A green local run without a session bus has not exercised them; CI always does. Set `DESKPAD_REQUIRE_DBUS=1` to make a missing bus fail instead of skip.
 - `cmd/deskpad-surface`'s `TestAgainstLiveDaemon` is skipped unless `DESKPAD_SMOKE_SERVER` is set to a running daemon's base URL.
 - `./...` does not cover `housepb`, which is its own module.
 
