@@ -52,7 +52,7 @@ The daemon in `cmd/deskpadd` wires control surfaces to optional integrations:
 - `ui/screens/assets`: Embedded PNG icons and font files.
 - `cmd/deskpadd/example_config.yaml`: Example daemon configuration; the schema reference.
 - `housepb/`: Vendored Go bindings for the house gRPC API, a separate module wired in with a `replace` in `go.mod` (upstream doesn't commit generated code). Regenerate with `scripts/gen-housepb.sh`; don't hand-edit.
-- `deploy/`: Linux deployment — systemd `--user` units and install script for `deskpadd`, plus `deploy/spotifyd` (build spotifyd as a `.deb`) and `deploy/surface` (run `deskpad-surface` next to a remote Stream Deck).
+- `deploy/`: Linux deployment — systemd `--user` units and install script for `deskpadd`, plus `deploy/spotifyd` (build spotifyd as a `.deb`), `deploy/soloist` (install the official Soloist receiver) and `deploy/surface` (run `deskpad-surface` next to a remote Stream Deck).
 - `README.md`: User-facing overview, the overall architecture diagram, getting started, and the playback diagrams. Keep it in sync when behaviour it describes changes.
 
 ## Architecture Standards
@@ -146,12 +146,15 @@ Use `cmd/deskpadd/example_config.yaml` as the schema reference. Feature blocks a
 
 Notable config keys:
 - `use-streamdeck`: bool — attach to a physical Stream Deck.
-- `playback.control`: `spotify` or `local` (default `spotify`). Spotify is involved either way; this chooses how much of the control it does.
+- `playback.control`: `spotify`, `local` or `soloist` (default `spotify`). Spotify is involved either way; this chooses how much of the control it does.
   - `spotify`: everything goes through the Spotify Web API (`SpotifyMediaPlayer`). Needs no local player and works on any OS, but controls whichever device Spotify considers active.
   - `local`: Spotify only launches media. Transport, state and volume are local, over MPRIS and PulseAudio (`LinuxMediaPlayer`). Linux only; needs the D-Bus session bus and PulseAudio at startup, but the MPRIS player itself may appear later.
-- `playback.connect-device`: string — `local` only. Spotify Connect device name (e.g. `deskpad`). When set, playlists are launched on it through deskpad's own Spotify app instead of asking the MPRIS player to open the URI. A failure is returned, never retried through `OpenUri`. A Connect receiver such as spotifyd only exposes MPRIS once it is the active device, so launching has to come from Spotify.
+  - `soloist`: Spotify only launches media, exactly as `local` does. Transport, state and volume are local, over Spotify's own official Soloist Connect receiver's WebSocket API (`SoloistMediaPlayer`) instead of MPRIS/PulseAudio. Runs wherever Soloist does; see `deploy/soloist`. Soloist's API key and build both expire 90 days after being generated with no renewal automation possible — `soloist.key-issued-on` drives a `/status`/web UI warning as that deadline approaches.
+- `playback.connect-device`: string — `local` and `soloist` only, **required** for `soloist`. Spotify Connect device name (e.g. `deskpad`). When set, playlists are launched on it through deskpad's own Spotify app instead of asking the local player to open the URI itself. A failure is returned, never retried through `OpenUri`/locally. A Connect receiver such as spotifyd or Soloist only exposes local control once it is the active device, so launching has to come from Spotify. `soloist` has no local fallback at all, unlike `local`, hence it being required.
 - `playback.mpris-prefix`: string — `local` only. Only control MPRIS players whose D-Bus name starts with this (e.g. `org.mpris.MediaPlayer2.spotifyd`). Unset means any player on the session bus.
 - `use-mpris`: deprecated. Honoured only when `playback.control` is unset: `true` is `local`, `false` is `spotify`.
+- `soloist.ws-addr`: string — `soloist` only. Soloist's local WebSocket control API address (default `127.0.0.1:5934`), loopback-only since it has no authentication of its own.
+- `soloist.key-issued-on`: string (`YYYY-MM-DD`) — the date the Soloist API key currently in use was generated. Read regardless of `playback.control` so the `/status` expiry warning keeps working even if `playback.control` is temporarily switched away from `soloist` (e.g. a rollback to `local`).
 - `web.addr`: string — HTTP listen address (default `:1337`).
 - `web.auth-token`: string — bearer token required for `POST /api/ui/keys/{id}/press`; if empty, key presses from the web are disabled.
 - `weather.addr`, `weather.use-tls`, `weather.ca-cert`: weather-server gRPC config.
@@ -198,6 +201,6 @@ Hardware-dependent behavior may require a connected Stream Deck, Bluetooth adapt
 - `TODO.md` tracks planned work including Stream Deck dimension support, Timebox, playlist, playback, and known bugs.
 - The Stream Deck HID library needs the target's `libudev` headers, so `deskpadd` and `deskpad-surface` are built on the machine they run on rather than cross-compiled (see `deploy/README.md`).
 - Startup failure policy: a configured local hardware integration (Stream Deck, Timebox, Bluetooth adapter, D-Bus/PulseAudio under `local`) that can't be reached is fatal; so is failing to listen on `bridge.addr`. Outbound network clients (weather, house rooms) log and continue. The HTTP API is the odd one out: a listen failure on `web.addr` is only logged, leaving the daemon up without its web UI. Keep new integrations consistent with this policy.
-- Be careful with nil optional integrations. Spotify playback control is used only when `playback.control` is `spotify`; there is no automatic fallback between the two modes.
+- Be careful with nil optional integrations. Spotify playback control is used only when `playback.control` is `spotify`; there is no automatic fallback between modes.
 - When adding API surface, keep response types JSON-tagged and avoid leaking internal controller types directly.
 - When touching Spotify auth, preserve OAuth state validation and keep token file permissions restrictive.

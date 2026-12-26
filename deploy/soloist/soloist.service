@@ -1,0 +1,17 @@
+[Unit]
+Description=Spotify Soloist Connect receiver
+# Order after the audio server where there is one (a user manager has no network-online.target; Restart= covers the
+# network not being up yet). The unit names that don't exist on a given host are ignored.
+After=network-online.target pulseaudio.service pipewire-pulse.service
+Wants=network-online.target
+
+[Service]
+# A systemd --user unit: Soloist needs the user's PulseAudio socket, and its WebSocket control API should stay
+# loopback-only (no auth of its own) - bind it to a fixed port so deskpad's soloist.ws-addr can be static.
+# Enable linger so it starts at boot without a login: sudo loginctl enable-linger "$USER"
+ExecStart=%h/.local/bin/soloist -n "deskpad-soloist" --ws 127.0.0.1:5934
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

@@ -13,7 +13,7 @@ See [AGENTS.md](AGENTS.md) for the code layout, HTTP API, configuration referenc
 ```mermaid
 flowchart TB
   accTitle: deskpad architecture
-  accDescr: Clients connect to deskpadd. A local Stream Deck uses HID through StreamDeckSurface; the browser and deskpad-surface use the HTTP API, which sends key presses to the Deck and streams snapshots from WebSurface. The Deck routes key presses to the active screen, screens call controllers, and controllers talk to Spotify, MPRIS, PulseAudio, BlueZ, the Timebox, weather-server and house bridges. A house aggregator controls deskpadd through the Bridge gRPC server, which changes screens on the Deck and drives the media controllers.
+  accDescr: Clients connect to deskpadd. A local Stream Deck uses HID through StreamDeckSurface; the browser and deskpad-surface use the HTTP API, which sends key presses to the Deck and streams snapshots from WebSurface. The Deck routes key presses to the active screen, screens call controllers, and controllers talk to Spotify, MPRIS, Soloist, PulseAudio, BlueZ, the Timebox, weather-server and house bridges. A house aggregator controls deskpadd through the Bridge gRPC server, which changes screens on the Deck and drives the media controllers.
 
   subgraph Clients
     direction LR
@@ -37,6 +37,7 @@ flowchart TB
     direction LR
     SPOT["Spotify<br/>Web API"]
     MPRIS["MPRIS player<br/>spotifyd, D-Bus"]
+    SOLO["Soloist<br/>WebSocket API"]
     PA["PulseAudio"]
     BLUEZ["BlueZ<br/>D-Bus"]
     TB["Divoom Timebox<br/>Bluetooth"]
@@ -58,7 +59,7 @@ flowchart TB
   DECK -->|key press| SCR
   SCR --> CTL
   CTL --> SPOT
-  CTL -.-> MPRIS & PA & BLUEZ & TB & WX & HB
+  CTL -.-> MPRIS & SOLO & PA & BLUEZ & TB & WX & HB
 ```
 
 - **Clients** paint the key grid and send key presses. A locally attached Stream Deck talks HID to
@@ -75,8 +76,8 @@ flowchart TB
 ## Features
 
 - **Media playback**: play/pause, skip, seek and volume, plus a playlist screen populated from `media-playlists`.
-  Driven either entirely through the Spotify Web API or locally over MPRIS and PulseAudio (see
-  [How playback works](#how-playback-works)).
+  Driven entirely through the Spotify Web API, or locally over MPRIS/PulseAudio or Spotify's own Soloist receiver
+  (see [How playback works](#how-playback-works)).
 - **Audio output selection**: switch between PulseAudio sinks, or Spotify Connect devices when PulseAudio isn't in use.
 - **Bluetooth**: device settings through BlueZ.
 - **Weather**: current conditions from a weather-server gRPC endpoint.
@@ -89,8 +90,9 @@ flowchart TB
   [Remote Stream Deck](#remote-stream-deck)).
 
 Every integration except Spotify is optional and is skipped when its config block is missing. Once configured,
-the local hardware ones (Stream Deck, Timebox, Bluetooth adapter, and D-Bus/PulseAudio under `local` control) must be
-reachable at startup or deskpadd exits; the network clients (weather, house) log the failure and carry on without it.
+the local hardware ones (Stream Deck, Timebox, Bluetooth adapter, D-Bus/PulseAudio under `local` control, and
+Soloist's WebSocket API under `soloist` control) must be reachable at startup or deskpadd exits; the network clients
+(weather, house) log the failure and carry on without it.
 
 ## Getting started
 
@@ -128,6 +130,7 @@ Spotify is involved in every playback setup. `playback.control` chooses how much
 |---|---|---|---|
 | `spotify` (default) | Controls everything through the Web API | Nothing local | macOS, or any machine that is not playing the audio itself |
 | `local` | Only launches media; MPRIS and PulseAudio then control it | Linux, the D-Bus session bus, PulseAudio, and a player such as spotifyd | A headless Linux box wired to speakers |
+| `soloist` | Only launches media; Spotify's own Soloist receiver then controls it over its local WebSocket API | A running Soloist process (see [deploy/soloist](deploy/soloist/README.md)); its API key/build expire every 90 days with manual-only renewal | A headless box wired to speakers, without MPRIS's unofficial-receiver risk |
 
 ### `local` control
 
@@ -177,6 +180,49 @@ flowchart LR
 
 If `playback.connect-device` is not set, the MPRIS player is asked to open the playlist itself (`OpenUri`).
 
+### `soloist` control
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    SD["Stream Deck<br/>USB HID"]
+    WEB["Web UI<br/>browser / PWA"]
+  end
+
+  subgraph Host["Linux host (user session)"]
+    subgraph DP["deskpadd"]
+      SMP["SoloistMediaPlayer<br/>transport, state, volume"]
+      SC["SpotifyConnect<br/>launches playlists"]
+    end
+    SOLO["Soloist<br/>Connect receiver 'deskpad-soloist'"]
+    PA["PulseAudio"]
+  end
+
+  subgraph Spotify["Spotify"]
+    API["Web API<br/>deskpad's own app"]
+    CONN["Connect"]
+  end
+
+  SPK["Speaker<br/>Bluetooth A2DP"]
+
+  SD -->|key press| DP
+  WEB -->|HTTP| DP
+  SMP -->|PlayURI| SC
+  SC -->|"1. list devices, Play(device, playlist)"| API
+  API --> CONN
+  CONN -->|"2. launch"| SOLO
+  SMP <-->|"3. local WebSocket: play, pause, next, state"| SOLO
+  SOLO -->|"4. audio"| PA
+  SMP -->|"5. volume"| SOLO
+```
+
+Same shape as `local` control - Spotify only launches the playlist, everything else is local - but the receiver is
+Spotify's own official Soloist instead of spotifyd, controlled over its local WebSocket API instead of MPRIS, and
+volume goes through Soloist itself rather than PulseAudio (it only ever touches its own PulseAudio sink-input, never
+the shared hardware sink). Unlike `local`, `playback.connect-device` is required: Soloist has no equivalent of
+MPRIS's `OpenUri` fallback. See [deploy/soloist](deploy/soloist/README.md) for running Soloist itself, including the
+90-day API key/build expiry that has no automated renewal.
+
 ### `spotify` control
 
 ```mermaid
@@ -190,15 +236,21 @@ flowchart LR
 
 ```yaml
 playback:
-  control: local            # spotify | local
-  connect-device: deskpad   # local only: Spotify Connect device playlists are launched on
+  control: local            # spotify | local | soloist
+  connect-device: deskpad   # local and soloist only (required for soloist): Spotify Connect device playlists are launched on
   mpris-prefix: org.mpris.MediaPlayer2.spotifyd   # local only: only control players with this D-Bus name prefix
+
+soloist:
+  ws-addr: 127.0.0.1:5934    # soloist only: Soloist's local WebSocket API address; this is the default
+  key-issued-on: "2026-12-12"   # soloist only: drives the /status API key expiry warning
 ```
 
-`connect-device` and `mpris-prefix` are ignored, with a warning in the log, under `control: spotify`. With `control: local`, deskpadd refuses
-to start if the D-Bus session bus or PulseAudio isn't reachable, rather than quietly switching modes. The older
-`use-mpris` key still works when `playback.control` is unset (`true` is `local`, `false` is `spotify`) and logs a
-deprecation notice.
+`connect-device` and `mpris-prefix` are ignored, with a warning in the log, where they don't apply to the current
+`control` mode (`connect-device` is ignored under `spotify`; `mpris-prefix` is ignored under anything but `local`).
+With `control: local`, deskpadd refuses to start if the D-Bus session bus or PulseAudio isn't reachable, rather
+than quietly switching modes; with `control: soloist`, `connect-device` is required outright rather than ignored,
+since Soloist has no local fallback to open a playlist itself. The older `use-mpris` key still works when
+`playback.control` is unset (`true` is `local`, `false` is `spotify`) and logs a deprecation notice.
 
 ## Deploying deskpadd
 
@@ -210,6 +262,12 @@ needs the target's `libudev` headers and doesn't cross-compile cleanly; `deploy/
 
 `local` control needs a Spotify Connect receiver on the machine. [deploy/spotifyd](deploy/spotifyd/README.md) has the
 steps to build it as a `.deb`, install it with apt, log in, and run it as a user service.
+
+## Setting up Soloist
+
+`soloist` control needs Spotify's own official Soloist Connect receiver on the machine instead.
+[deploy/soloist](deploy/soloist/README.md) has the steps to provision its API key, run it as a user service, and
+renew the key/build before they expire (every 90 days, with no automated renewal).
 
 ## Remote Stream Deck
 

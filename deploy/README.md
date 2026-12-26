@@ -97,3 +97,9 @@ or enable linger.
 
 With `playback.control: local`, deskpadd launches playlists on a Spotify Connect device and controls it over MPRIS.
 Building, installing and running that receiver is covered in [spotifyd/README.md](spotifyd/README.md).
+
+## Soloist (local playback control, official receiver)
+
+With `playback.control: soloist`, deskpadd launches playlists on a Spotify Connect device and controls it over
+Soloist's own local WebSocket API instead of MPRIS. Installing and running that receiver is covered in
+[soloist/README.md](soloist/README.md).
