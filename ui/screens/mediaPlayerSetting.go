@@ -115,7 +115,9 @@ func (mpss *MediaPlayerSetting) KeyPressed(ctx context.Context, id int, t deskpa
 			NewScreen: mpss.playerScreen,
 		}, nil
 	} else if id == mediaPlayerSettingRefreshKeyID {
-		mpss.controller.RefreshAudioOutputs(ctx)
+		if err := mpss.controller.RefreshAudioOutputs(ctx); err != nil {
+			log.Printf("error refreshing audio outputs: %s\n", err.Error())
+		}
 		return deskpad.KeyPressAction{
 			Action: deskpad.KeyPressActionRefreshScreen,
 		}, nil

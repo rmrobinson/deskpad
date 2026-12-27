@@ -204,8 +204,12 @@ func main() {
 			B: byte(viper.GetInt("timebox.color.blue")),
 		})
 
-		tbConn.SetBrightness(100)
-		tbConn.SetTime(time.Now())
+		if err := tbConn.SetBrightness(100); err != nil {
+			log.Printf("unable to set timebox brightness: %s\n", err.Error())
+		}
+		if err := tbConn.SetTime(time.Now()); err != nil {
+			log.Printf("unable to set timebox time: %s\n", err.Error())
+		}
 
 		if wc != nil {
 			go func() {
@@ -240,7 +244,9 @@ func main() {
 					}
 
 					log.Printf("weather shows feels-like %0.2f C (actual %0.2f C) with condition %s\n", r.FeelsLikeC, r.TempC, r.Condition)
-					tbConn.SetTemperatureAndWeather(int(r.FeelsLikeC), timebox.Celsius, conds)
+					if err := tbConn.SetTemperatureAndWeather(int(r.FeelsLikeC), timebox.Celsius, conds); err != nil {
+						log.Printf("unable to send weather to timebox: %s\n", err.Error())
+					}
 				}
 
 				pushWeather()
@@ -311,14 +317,18 @@ func main() {
 	}
 
 	mpsc := controllers.NewMediaPlayerSetting(spotifyClient, pulseAudioClient)
-	mpsc.RefreshAudioOutputs(ctx)
+	if err := mpsc.RefreshAudioOutputs(ctx); err != nil {
+		log.Printf("unable to refresh audio outputs: %s\n", err.Error())
+	}
 
 	mpss := screens.NewMediaPlayerSetting(hs, mpsc)
 	mpss.SetPlayerScreen(mps)
 	mps.SetSettingsScreen(mpss)
 
 	mplc := controllers.NewMediaPlaylist(spotifyClient, playlistPlaybackController, playlists)
-	mplc.RefreshPlaylists(ctx)
+	if err := mplc.RefreshPlaylists(ctx); err != nil {
+		log.Printf("unable to refresh spotify playlists: %s\n", err.Error())
+	}
 
 	mpls := screens.NewMediaPlaylist(hs, mplc)
 	mpls.SetPlayerScreen(mps)
@@ -347,7 +357,9 @@ func main() {
 	}
 
 	bs := controllers.NewBluetoothSetting(btAdapter, btAdapterID)
-	bs.RefreshDevices(ctx)
+	if err := bs.RefreshDevices(ctx); err != nil {
+		log.Printf("unable to refresh bluetooth devices: %s\n", err.Error())
+	}
 	_ = screens.NewBluetoothSetting(hs, bs)
 
 	// Set up house device control, if configured. Each configured room gets

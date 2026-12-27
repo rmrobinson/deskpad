@@ -89,7 +89,9 @@ func (h *spotifyAuthHandler) Token(ctx context.Context) *oauth2.Token {
 
 	<-cancelSrv
 	log.Printf("shutting down http listener and continuing\n")
-	srv.Shutdown(ctx)
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Printf("error shutting down http listener: %s\n", err.Error())
+	}
 
 	if h.token == nil {
 		log.Fatal("oauth token wasn't populated; can't start\n")

@@ -101,11 +101,15 @@ func (m *LinuxMediaPlayer) ID() string {
 }
 
 func (m *LinuxMediaPlayer) Play() {
-	m.command("Play")
+	if err := m.command("Play"); err != nil {
+		log.Printf("error starting playback: %s\n", err.Error())
+	}
 }
 
 func (m *LinuxMediaPlayer) Pause() {
-	m.command("Pause")
+	if err := m.command("Pause"); err != nil {
+		log.Printf("error pausing playback: %s\n", err.Error())
+	}
 }
 
 // Next skips to the next track. Unlike Play/Pause, the outcome is reported:
@@ -184,15 +188,21 @@ func (m *LinuxMediaPlayer) SetVolume(pct int) {
 	} else if pct > 100 {
 		pct = 100
 	}
-	m.paClient.SetVolume(float32(pct) / 100)
+	if err := m.paClient.SetVolume(float32(pct) / 100); err != nil {
+		log.Printf("error setting volume: %s\n", err.Error())
+	}
 }
 
 func (m *LinuxMediaPlayer) Mute() {
-	m.paClient.SetMute(true)
+	if err := m.paClient.SetMute(true); err != nil {
+		log.Printf("error muting: %s\n", err.Error())
+	}
 }
 
 func (m *LinuxMediaPlayer) Unmute() {
-	m.paClient.SetMute(false)
+	if err := m.paClient.SetMute(false); err != nil {
+		log.Printf("error unmuting: %s\n", err.Error())
+	}
 }
 
 func (m *LinuxMediaPlayer) Shuffle(shuffle bool) {

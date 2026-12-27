@@ -24,21 +24,13 @@ type fakeHouseServiceClient struct {
 
 	mu        sync.Mutex
 	getRoomFn func(ctx context.Context) (*api.Room, error)
-	calls     int
 }
 
 func (f *fakeHouseServiceClient) GetRoom(ctx context.Context, in *api.GetRoomRequest, opts ...grpc.CallOption) (*api.Room, error) {
 	f.mu.Lock()
-	f.calls++
 	fn := f.getRoomFn
 	f.mu.Unlock()
 	return fn(ctx)
-}
-
-func (f *fakeHouseServiceClient) callCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.calls
 }
 
 // fakeBridgeServiceClient implements only StreamUpdates and ExecuteCommand;

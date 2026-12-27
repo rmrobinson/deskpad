@@ -21,9 +21,6 @@
 go.work
 go.work.sum
 
-# env file
-.env
-
 # deskpad configs
 deskpad.yaml
 token.json
@@ -32,5 +29,12 @@ deskpad.env
 # make build output
 /bin/
 
-# Claude local config / worktrees
+# Agent memory and local agent config: never committed (scripts/check-tracked-files.sh)
+/memory/
+MEMORY.md
 .claude/
+CLAUDE.local.md
+
+# Local environment and OS files
+.env
+.DS_Store

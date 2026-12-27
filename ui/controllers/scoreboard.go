@@ -1,6 +1,10 @@
 package controllers
 
-import "github.com/rmrobinson/timebox"
+import (
+	"log"
+
+	"github.com/rmrobinson/timebox"
+)
 
 // Scoreboard is a controller for the scoreboard functionality on the Timebox, if available
 type Scoreboard struct {
@@ -22,7 +26,9 @@ func NewScoreboard(tbc *timebox.Conn) *Scoreboard {
 // Display refreshes the score on the timebox, if available
 func (sc *Scoreboard) Display() {
 	if sc.tbc != nil {
-		sc.tbc.DisplayScoreboard(sc.redScore, sc.blueScore)
+		if err := sc.tbc.DisplayScoreboard(sc.redScore, sc.blueScore); err != nil {
+			log.Printf("error displaying scoreboard on timebox: %s\n", err.Error())
+		}
 	}
 }
 

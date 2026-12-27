@@ -73,7 +73,9 @@ func (bs *BluetoothSetting) ConnectDevice(dev BluetoothDevice) error {
 			return err
 		}
 
-		agent.SetTrusted(bs.adapterID, dev.btDevice.Path())
+		if err := agent.SetTrusted(bs.adapterID, dev.btDevice.Path()); err != nil {
+			log.Printf("error trusting bluetooth device: %s\n", err.Error())
+		}
 	}
 
 	err := dev.btDevice.Connect()
