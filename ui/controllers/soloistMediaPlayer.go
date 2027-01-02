@@ -55,11 +55,11 @@ func (m *SoloistMediaPlayer) ID() string {
 }
 
 func (m *SoloistMediaPlayer) Play() {
-	m.command("play", nil)
+	_ = m.command("play", nil) // logged by command
 }
 
 func (m *SoloistMediaPlayer) Pause() {
-	m.command("pause", nil)
+	_ = m.command("pause", nil) // logged by command
 }
 
 // Next skips to the next track. Unlike Play/Pause, the outcome is reported: Bridge.apply surfaces it
@@ -97,7 +97,7 @@ func (m *SoloistMediaPlayer) Rewind() {
 // position and clamped at 0.
 func (m *SoloistMediaPlayer) seek(offsetMs int64) {
 	newPosition := clampSeekPositionMs(m.client.Snapshot().positionMs, offsetMs)
-	m.command("seek", map[string]any{"position_ms": newPosition})
+	_ = m.command("seek", map[string]any{"position_ms": newPosition}) // logged by command
 }
 
 // clampSeekPositionMs returns current+offset, clamped at 0 since Soloist's seek command takes an
@@ -131,7 +131,7 @@ func (m *SoloistMediaPlayer) SetVolume(pct int) {
 	if pct > 0 {
 		m.lastVolume = pct
 	}
-	m.command("set_volume", map[string]any{"volume": pct})
+	_ = m.command("set_volume", map[string]any{"volume": pct}) // logged by command
 }
 
 // clampVolumePct clamps pct to the 0-100 range set_volume accepts.
@@ -162,7 +162,7 @@ func (m *SoloistMediaPlayer) IsMuted() bool {
 }
 
 func (m *SoloistMediaPlayer) Shuffle(shuffle bool) {
-	m.command("set_shuffle", map[string]any{"enabled": shuffle})
+	_ = m.command("set_shuffle", map[string]any{"enabled": shuffle}) // logged by command
 }
 
 func (m *SoloistMediaPlayer) IsShuffle() bool {

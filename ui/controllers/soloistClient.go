@@ -247,7 +247,8 @@ func (c *SoloistClient) Command(ctx context.Context, command string, fields map[
 		// wide open.
 		go func() {
 			select {
-			case <-respCh:
+			case err := <-respCh: // drain the stale reply, if it ever arrives; its value doesn't matter
+				_ = err
 			case <-time.After(soloistCallTimeout):
 			}
 			release()
@@ -370,14 +371,20 @@ func (c *SoloistClient) dispatch(msg []byte) {
 		var r struct {
 			Command string `json:"command"`
 		}
-		json.Unmarshal(msg, &r)
+		if err := json.Unmarshal(msg, &r); err != nil {
+			log.Printf("soloist: unable to parse command_result: %s\n", err.Error())
+			return
+		}
 		c.resolvePending(r.Command, nil)
 
 	case "error":
 		var e struct {
 			Message string `json:"message"`
 		}
-		json.Unmarshal(msg, &e)
+		if err := json.Unmarshal(msg, &e); err != nil {
+			log.Printf("soloist: unable to parse error message: %s\n", err.Error())
+			return
+		}
 		c.resolvePending("", fmt.Errorf("soloist: %s", e.Message))
 
 	case "auth_state":
@@ -385,7 +392,10 @@ func (c *SoloistClient) dispatch(msg []byte) {
 			LoggedIn bool `json:"logged_in"`
 			IsActive bool `json:"is_active"`
 		}
-		json.Unmarshal(msg, &a)
+		if err := json.Unmarshal(msg, &a); err != nil {
+			log.Printf("soloist: unable to parse auth_state: %s\n", err.Error())
+			return
+		}
 		c.stateMu.Lock()
 		c.state.loggedIn = a.LoggedIn
 		c.state.isActive = a.IsActive
@@ -404,7 +414,10 @@ func (c *SoloistClient) dispatch(msg []byte) {
 				Shuffle bool `json:"shuffle"`
 			} `json:"options"`
 		}
-		json.Unmarshal(msg, &p)
+		if err := json.Unmarshal(msg, &p); err != nil {
+			log.Printf("soloist: unable to parse playback_state: %s\n", err.Error())
+			return
+		}
 		c.stateMu.Lock()
 		c.state.status = p.Status
 		c.state.item = p.Item
@@ -418,7 +431,10 @@ func (c *SoloistClient) dispatch(msg []byte) {
 		var p struct {
 			Status string `json:"status"`
 		}
-		json.Unmarshal(msg, &p)
+		if err := json.Unmarshal(msg, &p); err != nil {
+			log.Printf("soloist: unable to parse playback_changed: %s\n", err.Error())
+			return
+		}
 		c.stateMu.Lock()
 		c.state.status = p.Status
 		c.stateMu.Unlock()
@@ -427,7 +443,10 @@ func (c *SoloistClient) dispatch(msg []byte) {
 		var t struct {
 			Item *soloistItem `json:"item"`
 		}
-		json.Unmarshal(msg, &t)
+		if err := json.Unmarshal(msg, &t); err != nil {
+			log.Printf("soloist: unable to parse track_changed: %s\n", err.Error())
+			return
+		}
 		c.stateMu.Lock()
 		c.state.item = t.Item
 		c.stateMu.Unlock()
@@ -438,7 +457,10 @@ func (c *SoloistClient) dispatch(msg []byte) {
 				PositionMs int64 `json:"position_ms"`
 			} `json:"position"`
 		}
-		json.Unmarshal(msg, &p)
+		if err := json.Unmarshal(msg, &p); err != nil {
+			log.Printf("soloist: unable to parse position_sync: %s\n", err.Error())
+			return
+		}
 		c.stateMu.Lock()
 		c.state.positionMs = p.Position.PositionMs
 		c.stateMu.Unlock()
@@ -447,7 +469,10 @@ func (c *SoloistClient) dispatch(msg []byte) {
 		var v struct {
 			Volume int `json:"volume"`
 		}
-		json.Unmarshal(msg, &v)
+		if err := json.Unmarshal(msg, &v); err != nil {
+			log.Printf("soloist: unable to parse volume_changed: %s\n", err.Error())
+			return
+		}
 		c.stateMu.Lock()
 		c.state.volume = v.Volume
 		c.stateMu.Unlock()
@@ -458,7 +483,10 @@ func (c *SoloistClient) dispatch(msg []byte) {
 				Shuffle bool `json:"shuffle"`
 			} `json:"options"`
 		}
-		json.Unmarshal(msg, &o)
+		if err := json.Unmarshal(msg, &o); err != nil {
+			log.Printf("soloist: unable to parse options_changed: %s\n", err.Error())
+			return
+		}
 		c.stateMu.Lock()
 		c.state.shuffle = o.Options.Shuffle
 		c.stateMu.Unlock()
@@ -467,7 +495,10 @@ func (c *SoloistClient) dispatch(msg []byte) {
 		var d struct {
 			IsActive bool `json:"is_active"`
 		}
-		json.Unmarshal(msg, &d)
+		if err := json.Unmarshal(msg, &d); err != nil {
+			log.Printf("soloist: unable to parse device_changed: %s\n", err.Error())
+			return
+		}
 		c.stateMu.Lock()
 		c.state.isActive = d.IsActive
 		c.stateMu.Unlock()
