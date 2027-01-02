@@ -1,7 +1,7 @@
 # Remote Stream Deck surface
 
 `deskpad-surface` shows a deskpadd control surface on a Stream Deck attached to **another machine**, typically a
-small Raspberry Pi, and sends the key presses back. The daemon, and everything it owns (MPRIS, PulseAudio, the
+small Raspberry Pi, and sends the key presses back. The daemon, and everything it owns (Soloist, PulseAudio, the
 Timebox, Spotify), stays where it is.
 
 ```

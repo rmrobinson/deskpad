@@ -29,11 +29,10 @@ jobs:
             go.sum
             housepb/go.sum
       # libudev-dev: the Stream Deck HID library (go-hid) builds hidapi with cgo.
-      # dbus: gives the MPRIS tests a real session bus instead of skipping them.
       - name: Install system packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libudev-dev dbus
+          sudo apt-get install -y --no-install-recommends libudev-dev
       - name: No agent memory or env files tracked
         run: ./scripts/check-tracked-files.sh
       - name: go mod tidy
@@ -47,10 +46,7 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Test
-        env:
-          # Fail, rather than skip, the MPRIS tests if the session bus is missing.
-          DESKPAD_REQUIRE_DBUS: "1"
-        run: dbus-run-session -- go test -race -count=1 ./...
+        run: go test -race -count=1 ./...
 
   lint:
     name: Lint

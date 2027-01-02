@@ -2,9 +2,9 @@
 
 This directory contains deploy-time files for running DeskPad as a
 **systemd `--user` service** named `deskpadd` — not a system service. It
-needs your logged-in session's D-Bus (MPRIS media control), PulseAudio
-socket, and raw USB HID access to the physical Stream Deck, none of which a
-dedicated system account gets without extra wiring. Run it as yourself.
+needs your logged-in session's PulseAudio socket and raw USB HID access to
+the physical Stream Deck, none of which a dedicated system account gets
+without extra wiring. Run it as yourself.
 
 Build must happen on the target Linux machine itself (the one with the
 Stream Deck plugged in) — `go-hid`, pulled in via `Luzifer/streamdeck`, is
@@ -93,13 +93,8 @@ This only updates the binary on an already-installed service (via
 `install.sh`, above) — it doesn't create the config, the systemd user unit,
 or enable linger.
 
-## spotifyd (local playback control)
-
-With `playback.control: local`, deskpadd launches playlists on a Spotify Connect device and controls it over MPRIS.
-Building, installing and running that receiver is covered in [spotifyd/README.md](spotifyd/README.md).
-
-## Soloist (local playback control, official receiver)
+## Soloist (local playback control)
 
 With `playback.control: soloist`, deskpadd launches playlists on a Spotify Connect device and controls it over
-Soloist's own local WebSocket API instead of MPRIS. Installing and running that receiver is covered in
+Soloist's own local WebSocket API. Installing and running that receiver is covered in
 [soloist/README.md](soloist/README.md).

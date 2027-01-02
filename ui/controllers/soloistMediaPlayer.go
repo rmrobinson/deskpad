@@ -5,32 +5,38 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/rmrobinson/deskpad/ui"
 )
 
-// soloistSeekStepMs is how far fast-forward and rewind move, matching linuxMediaPlayerSeekStepMicros'
-// 10 second step.
+// soloistSeekStepMs is how far fast-forward and rewind move.
 const soloistSeekStepMs = int64(10 * 1000)
 
-// soloistCommandTimeout bounds every call made through SoloistMediaPlayer, mirroring
-// linuxMediaPlayerCallTimeout's role and value for MPRIS calls - these run synchronously from the
-// key-press path (AGENTS.md: "Keep key handling fast"), so this is deliberately shorter than
+// soloistVolumeStepPct is how far VolumeUp/VolumeDown move the volume.
+const soloistVolumeStepPct = 5
+
+// soloistCommandTimeout bounds every call made through SoloistMediaPlayer. These run synchronously
+// from the key-press path (AGENTS.md: "Keep key handling fast"), so this is deliberately shorter than
 // soloistCallTimeout, which only bounds dialing/reconnecting.
-const soloistCommandTimeout = linuxMediaPlayerCallTimeout
+const soloistCommandTimeout = 2 * time.Second
+
+// ConnectPlayer starts a Spotify context on a named Spotify Connect device.
+type ConnectPlayer interface {
+	PlayContext(ctx context.Context, deviceName, uri string) error
+}
 
 // SoloistMediaPlayer controls playback on a Spotify Soloist Connect receiver over its local
-// WebSocket API (SoloistClient). It implements the same MediaPlayerController surface
-// LinuxMediaPlayer does, but needs neither D-Bus/MPRIS nor PulseAudio: Soloist's own set_volume
-// controls its own PulseAudio sink-input directly, independent of the shared hardware sink
-// (confirmed hands-on during the h033 trial), and its push events give state without a network
-// round trip per read, unlike MPRIS's per-call D-Bus queries.
+// WebSocket API (SoloistClient). It implements the MediaPlayerController surface, needing neither
+// D-Bus/MPRIS nor PulseAudio: Soloist's own set_volume controls its own PulseAudio sink-input
+// directly, independent of the shared hardware sink (confirmed hands-on during the h033 trial), and
+// its push events give state without a network round trip per read.
 type SoloistMediaPlayer struct {
 	client *SoloistClient
 
-	// connect launches playlists on connectDevice through the Spotify Web API, exactly as
-	// LinuxMediaPlayer does via WithSpotifyConnect - see spotifyConnect.go. Unlike LinuxMediaPlayer,
-	// this is required, not optional: Soloist has no local "open this URI yourself" fallback.
+	// connect launches playlists on connectDevice through the Spotify Web API - see
+	// spotifyConnect.go. This is required, not optional: Soloist has no local "open this URI itself"
+	// fallback.
 	connect       ConnectPlayer
 	connectDevice string
 
@@ -63,7 +69,7 @@ func (m *SoloistMediaPlayer) Pause() {
 }
 
 // Next skips to the next track. Unlike Play/Pause, the outcome is reported: Bridge.apply surfaces it
-// as the result of a SkipForward command, matching LinuxMediaPlayer.Next's contract.
+// as the result of a SkipForward command.
 func (m *SoloistMediaPlayer) Next() error {
 	return m.command("skip_next", nil)
 }
@@ -111,11 +117,11 @@ func clampSeekPositionMs(current, offset int64) int64 {
 }
 
 func (m *SoloistMediaPlayer) VolumeUp() {
-	m.SetVolume(m.GetVolume() + linuxMediaPlayerVolumeStepPct)
+	m.SetVolume(m.GetVolume() + soloistVolumeStepPct)
 }
 
 func (m *SoloistMediaPlayer) VolumeDown() {
-	m.SetVolume(m.GetVolume() - linuxMediaPlayerVolumeStepPct)
+	m.SetVolume(m.GetVolume() - soloistVolumeStepPct)
 }
 
 // GetVolume returns the cached volume as a 0-100 percentage.

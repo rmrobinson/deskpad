@@ -25,39 +25,6 @@ func TestLoadPlaybackSettings(t *testing.T) {
 			want:   playbackSettings{Control: playbackControlSpotify},
 		},
 		{
-			name: "local control with connect device and prefix",
-			values: map[string]interface{}{
-				"playback.control":        "local",
-				"playback.connect-device": "deskpad",
-				"playback.mpris-prefix":   "org.mpris.MediaPlayer2.spotifyd",
-			},
-			want: playbackSettings{
-				Control:       playbackControlLocal,
-				ConnectDevice: "deskpad",
-				MPRISPrefix:   "org.mpris.MediaPlayer2.spotifyd",
-			},
-		},
-		{
-			name:   "local control without a connect device",
-			values: map[string]interface{}{"playback.control": "Local"},
-			want:   playbackSettings{Control: playbackControlLocal},
-		},
-		{
-			name:   "legacy use-mpris true is local control",
-			values: map[string]interface{}{"use-mpris": true},
-			want:   playbackSettings{Control: playbackControlLocal, Legacy: true},
-		},
-		{
-			name:   "legacy use-mpris false is Spotify control",
-			values: map[string]interface{}{"use-mpris": false},
-			want:   playbackSettings{Control: playbackControlSpotify, Legacy: true},
-		},
-		{
-			name:   "playback.control wins over use-mpris",
-			values: map[string]interface{}{"playback.control": "spotify", "use-mpris": true},
-			want:   playbackSettings{Control: playbackControlSpotify},
-		},
-		{
 			name:       "unknown control mode",
 			values:     map[string]interface{}{"playback.control": "mpris"},
 			wantErrMsg: true,
@@ -71,39 +38,25 @@ func TestLoadPlaybackSettings(t *testing.T) {
 			want: playbackSettings{Control: playbackControlSoloist, ConnectDevice: "deskpad"},
 		},
 		{
+			name:   "soloist control is case-insensitive",
+			values: map[string]interface{}{"playback.control": "Soloist", "playback.connect-device": "deskpad"},
+			want:   playbackSettings{Control: playbackControlSoloist, ConnectDevice: "deskpad"},
+		},
+		{
 			name:       "soloist control without a connect device is an error",
 			values:     map[string]interface{}{"playback.control": "soloist"},
 			wantErrMsg: true,
 		},
 		{
-			name: "soloist control ignores mpris-prefix",
-			values: map[string]interface{}{
-				"playback.control":        "soloist",
-				"playback.connect-device": "deskpad",
-				"playback.mpris-prefix":   "org.mpris.MediaPlayer2.spotifyd",
-			},
-			want: playbackSettings{
-				Control:       playbackControlSoloist,
-				ConnectDevice: "deskpad",
-				Ignored:       []string{"playback.mpris-prefix"},
-			},
-		},
-		{
-			name: "local-only keys are ignored with Spotify control",
+			name: "connect-device is ignored with Spotify control",
 			values: map[string]interface{}{
 				"playback.control":        "spotify",
 				"playback.connect-device": "deskpad",
-				"playback.mpris-prefix":   "org.mpris.MediaPlayer2.spotifyd",
 			},
 			want: playbackSettings{
 				Control: playbackControlSpotify,
-				Ignored: []string{"playback.connect-device", "playback.mpris-prefix"},
+				Ignored: []string{"playback.connect-device"},
 			},
-		},
-		{
-			name:   "local-only keys are ignored with legacy use-mpris false",
-			values: map[string]interface{}{"use-mpris": false, "playback.mpris-prefix": "org.mpris.MediaPlayer2.spotifyd"},
-			want:   playbackSettings{Control: playbackControlSpotify, Legacy: true, Ignored: []string{"playback.mpris-prefix"}},
 		},
 	}
 

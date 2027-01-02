@@ -13,7 +13,7 @@ See [AGENTS.md](AGENTS.md) for the code layout, HTTP API, configuration referenc
 ```mermaid
 flowchart TB
   accTitle: deskpad architecture
-  accDescr: Clients connect to deskpadd. A local Stream Deck uses HID through StreamDeckSurface; the browser and deskpad-surface use the HTTP API, which sends key presses to the Deck and streams snapshots from WebSurface. The Deck routes key presses to the active screen, screens call controllers, and controllers talk to Spotify, MPRIS, Soloist, PulseAudio, BlueZ, the Timebox, weather-server and house bridges. A house aggregator controls deskpadd through the Bridge gRPC server, which changes screens on the Deck and drives the media controllers.
+  accDescr: Clients connect to deskpadd. A local Stream Deck uses HID through StreamDeckSurface; the browser and deskpad-surface use the HTTP API, which sends key presses to the Deck and streams snapshots from WebSurface. The Deck routes key presses to the active screen, screens call controllers, and controllers talk to Spotify, Soloist, PulseAudio, BlueZ, the Timebox, weather-server and house bridges. A house aggregator controls deskpadd through the Bridge gRPC server, which changes screens on the Deck and drives the media controllers.
 
   subgraph Clients
     direction LR
@@ -33,10 +33,9 @@ flowchart TB
     CTL["Controllers<br/>integrations,<br/>cached state"]
   end
 
-  subgraph Integrations["Integrations (dashed: optional or local mode only)"]
+  subgraph Integrations["Integrations (dashed: optional or soloist mode only)"]
     direction LR
     SPOT["Spotify<br/>Web API"]
-    MPRIS["MPRIS player<br/>spotifyd, D-Bus"]
     SOLO["Soloist<br/>WebSocket API"]
     PA["PulseAudio"]
     BLUEZ["BlueZ<br/>D-Bus"]
@@ -59,7 +58,7 @@ flowchart TB
   DECK -->|key press| SCR
   SCR --> CTL
   CTL --> SPOT
-  CTL -.-> MPRIS & SOLO & PA & BLUEZ & TB & WX & HB
+  CTL -.-> SOLO & PA & BLUEZ & TB & WX & HB
 ```
 
 - **Clients** paint the key grid and send key presses. A locally attached Stream Deck talks HID to
@@ -76,7 +75,7 @@ flowchart TB
 ## Features
 
 - **Media playback**: play/pause, skip, seek and volume, plus a playlist screen populated from `media-playlists`.
-  Driven entirely through the Spotify Web API, or locally over MPRIS/PulseAudio or Spotify's own Soloist receiver
+  Driven entirely through the Spotify Web API, or locally over Spotify's own Soloist receiver
   (see [How playback works](#how-playback-works)).
 - **Audio output selection**: switch between PulseAudio sinks, or Spotify Connect devices when PulseAudio isn't in use.
 - **Bluetooth**: device settings through BlueZ.
@@ -90,9 +89,9 @@ flowchart TB
   [Remote Stream Deck](#remote-stream-deck)).
 
 Every integration except Spotify is optional and is skipped when its config block is missing. Once configured,
-the local hardware ones (Stream Deck, Timebox, Bluetooth adapter, D-Bus/PulseAudio under `local` control, and
-Soloist's WebSocket API under `soloist` control) must be reachable at startup or deskpadd exits; the network clients
-(weather, house) log the failure and carry on without it.
+the local hardware ones (Stream Deck, Timebox, Bluetooth adapter, and Soloist's WebSocket API under `soloist`
+control) must be reachable at startup or deskpadd exits; the network clients (weather, house) log the failure and
+carry on without it.
 
 ## Getting started
 
@@ -129,56 +128,7 @@ Spotify is involved in every playback setup. `playback.control` chooses how much
 | `playback.control` | Spotify's role | Needs | Good for |
 |---|---|---|---|
 | `spotify` (default) | Controls everything through the Web API | Nothing local | macOS, or any machine that is not playing the audio itself |
-| `local` | Only launches media; MPRIS and PulseAudio then control it | Linux, the D-Bus session bus, PulseAudio, and a player such as spotifyd | A headless Linux box wired to speakers |
-| `soloist` | Only launches media; Spotify's own Soloist receiver then controls it over its local WebSocket API | A running Soloist process (see [deploy/soloist](deploy/soloist/README.md)); its API key/build expire every 90 days with manual-only renewal | A headless box wired to speakers, without MPRIS's unofficial-receiver risk |
-
-### `local` control
-
-```mermaid
-flowchart LR
-  subgraph Clients
-    SD["Stream Deck<br/>USB HID"]
-    WEB["Web UI<br/>browser / PWA"]
-  end
-
-  subgraph Host["Linux host (user session)"]
-    subgraph DP["deskpadd"]
-      LMP["LinuxMediaPlayer<br/>transport, state, volume"]
-      SC["SpotifyConnect<br/>launches playlists"]
-    end
-    SPD["spotifyd<br/>Connect receiver 'deskpad'"]
-    PA["PulseAudio"]
-  end
-
-  subgraph Spotify["Spotify"]
-    API["Web API<br/>deskpad's own app"]
-    CONN["Connect"]
-  end
-
-  SPK["Speaker<br/>Bluetooth A2DP"]
-
-  SD -->|key press| DP
-  WEB -->|HTTP| DP
-  LMP -->|PlayURI| SC
-  SC -->|"1. list devices, Play(device, playlist)"| API
-  API --> CONN
-  CONN -->|"2. launch"| SPD
-  LMP <-->|"3. MPRIS over D-Bus: play, pause, next, state"| SPD
-  SPD -->|"4. audio"| PA
-  LMP -->|"5. volume, mute"| PA
-  PA --> SPK
-```
-
-1. **Launch.** Starting a playlist asks Spotify, with deskpad's own Spotify app, to play it on the named Connect
-   device. This is the only call that has to go through Spotify: a Connect receiver such as spotifyd only exposes
-   MPRIS once it is the active device, and a third-party player asked to open a playlist makes its own Web API calls
-   on a shared, rate-limited client ID.
-2. **Everything after is local.** Transport, state and volume use MPRIS and PulseAudio, so they are instant and use
-   no API quota. A Spotify Connect launch that fails is returned as an error; it is not retried through MPRIS.
-3. **Resilience.** Every MPRIS call has a 2s deadline, so a player that stops answering can't block a key press. The
-   player is looked up on the bus when used, so it may start after deskpadd or restart under a new name.
-
-If `playback.connect-device` is not set, the MPRIS player is asked to open the playlist itself (`OpenUri`).
+| `soloist` | Only launches media; Spotify's own Soloist receiver then controls it over its local WebSocket API | A running Soloist process (see [deploy/soloist](deploy/soloist/README.md)); its API key/build expire every 90 days with manual-only renewal | A headless box wired to speakers |
 
 ### `soloist` control
 
@@ -216,12 +166,19 @@ flowchart LR
   SMP -->|"5. volume"| SOLO
 ```
 
-Same shape as `local` control - Spotify only launches the playlist, everything else is local - but the receiver is
-Spotify's own official Soloist instead of spotifyd, controlled over its local WebSocket API instead of MPRIS, and
-volume goes through Soloist itself rather than PulseAudio (it only ever touches its own PulseAudio sink-input, never
-the shared hardware sink). Unlike `local`, `playback.connect-device` is required: Soloist has no equivalent of
-MPRIS's `OpenUri` fallback. See [deploy/soloist](deploy/soloist/README.md) for running Soloist itself, including the
-90-day API key/build expiry that has no automated renewal.
+1. **Launch.** Starting a playlist asks Spotify, with deskpad's own Spotify app, to play it on the named Connect
+   device (the Soloist receiver). This is the only call that has to go through Spotify: Soloist only exposes its
+   WebSocket API once it is the active device, and has no local fallback to open a playlist itself, which is why
+   `playback.connect-device` is required for this mode.
+2. **Everything after is local.** Transport, state and volume go over Soloist's own local WebSocket API, so they are
+   instant and use no API quota. Volume goes through Soloist itself rather than PulseAudio - it only ever touches
+   its own PulseAudio sink-input, never the shared hardware sink. A Spotify Connect launch that fails is returned as
+   an error; it is not retried locally.
+3. **Resilience.** Every call made through the WebSocket API has a 2s deadline, so a frozen Soloist process can't
+   block a key press.
+
+See [deploy/soloist](deploy/soloist/README.md) for running Soloist itself, including the 90-day API key/build expiry
+that has no automated renewal.
 
 ### `spotify` control
 
@@ -236,21 +193,16 @@ flowchart LR
 
 ```yaml
 playback:
-  control: local            # spotify | local | soloist
-  connect-device: deskpad   # local and soloist only (required for soloist): Spotify Connect device playlists are launched on
-  mpris-prefix: org.mpris.MediaPlayer2.spotifyd   # local only: only control players with this D-Bus name prefix
+  control: soloist           # spotify | soloist
+  connect-device: deskpad    # soloist only, required: Spotify Connect device playlists are launched on
 
 soloist:
-  ws-addr: 127.0.0.1:5934    # soloist only: Soloist's local WebSocket API address; this is the default
-  key-issued-on: "2026-12-12"   # soloist only: drives the /status API key expiry warning
+  ws-addr: 127.0.0.1:5934    # Soloist's local WebSocket API address; this is the default
+  key-issued-on: "2026-12-12"   # drives the /status API key expiry warning
 ```
 
-`connect-device` and `mpris-prefix` are ignored, with a warning in the log, where they don't apply to the current
-`control` mode (`connect-device` is ignored under `spotify`; `mpris-prefix` is ignored under anything but `local`).
-With `control: local`, deskpadd refuses to start if the D-Bus session bus or PulseAudio isn't reachable, rather
-than quietly switching modes; with `control: soloist`, `connect-device` is required outright rather than ignored,
-since Soloist has no local fallback to open a playlist itself. The older `use-mpris` key still works when
-`playback.control` is unset (`true` is `local`, `false` is `spotify`) and logs a deprecation notice.
+`connect-device` is ignored, with a warning in the log, under `control: spotify`. Under `control: soloist` it is
+required outright rather than ignored, since Soloist has no local fallback to open a playlist itself.
 
 ## Deploying deskpadd
 
@@ -258,14 +210,9 @@ Linux deployment files live in [deploy/](deploy/README.md): installing `deskpadd
 machine with the Stream Deck plugged in. It has to be built on that machine, because the Stream Deck's HID library
 needs the target's `libudev` headers and doesn't cross-compile cleanly; `deploy/install.sh --build` does it in place.
 
-## Setting up spotifyd
-
-`local` control needs a Spotify Connect receiver on the machine. [deploy/spotifyd](deploy/spotifyd/README.md) has the
-steps to build it as a `.deb`, install it with apt, log in, and run it as a user service.
-
 ## Setting up Soloist
 
-`soloist` control needs Spotify's own official Soloist Connect receiver on the machine instead.
+`soloist` control needs Spotify's own official Soloist Connect receiver on the machine.
 [deploy/soloist](deploy/soloist/README.md) has the steps to provision its API key, run it as a user service, and
 renew the key/build before they expire (every 90 days, with no automated renewal).
 
@@ -283,10 +230,8 @@ make build-surface   # bin/deskpad-surface
 make test            # go test ./...
 ```
 
-The D-Bus integration tests in `ui/controllers` run fake MPRIS players on a real session bus and skip themselves
-when none is available (set `DESKPAD_REQUIRE_DBUS=1` to make that a failure). CI runs the same checks on every PR,
-with a session bus, so they always run there. `cmd/deskpad-surface`'s `TestAgainstLiveDaemon` checks the surface API against a running
-daemon when `DESKPAD_SMOKE_SERVER` is set to its base URL.
+`cmd/deskpad-surface`'s `TestAgainstLiveDaemon` checks the surface API against a running daemon when
+`DESKPAD_SMOKE_SERVER` is set to its base URL.
 
 The house gRPC bindings are vendored in [housepb/](housepb) (wired in with a `replace` in `go.mod`), because the
 upstream house repository doesn't commit its generated Go code. Regenerate them with

@@ -7,10 +7,10 @@ Guidance for coding agents working in this repository. User-facing docs, includi
 
 ```sh
 go build ./...                 # compile everything (make build / make build-surface write bin/)
-go test ./...                  # unit tests; D-Bus and live-daemon tests skip themselves when unavailable
+go test ./...                  # unit tests; the live-daemon smoke test skips itself when unavailable
 go vet ./...
 make lint                      # golangci-lint, includes gofmt (config in .golangci.yml); make fmt applies it
-make check                     # everything CI runs, except D-Bus tests skip without a session bus
+make check                     # everything CI runs
 ```
 
 - Work on a branch and merge through a GitHub pull request. `main` is protected: PRs are squash-merged only, the branch must be up to date, and the `CI` check must pass.
@@ -18,7 +18,7 @@ make check                     # everything CI runs, except D-Bus tests skip wit
 - Ask for explicit approval before running `git commit`.
 - Never commit agent memory or local agent config (`memory/`, `MEMORY.md`, `.claude/`, `CLAUDE.local.md`) or `.env` files. They are gitignored, and CI fails if any are tracked. Durable project knowledge belongs in this file or `docs/`.
 - `AGENTS.md` is the source of truth for agent guidance; `CLAUDE.md` only imports it.
-- CI (`.github/workflows/ci.yml`) runs on every PR: golangci-lint (including gofmt), `govulncheck`, `go mod tidy -diff` (root and `housepb`), `go vet`, build, and `go test -race` under `dbus-run-session` with `DESKPAD_REQUIRE_DBUS=1`, so the MPRIS tests fail rather than skip if the bus is missing. Run the same checks locally before pushing.
+- CI (`.github/workflows/ci.yml`) runs on every PR: golangci-lint (including gofmt), `govulncheck`, `go mod tidy -diff` (root and `housepb`), `go vet`, build, and `go test -race`. Run the same checks locally before pushing.
 - Never commit `cmd/deskpadd/deskpad.yaml`, `token.json`, `.env`, or real tokens, hostnames, or device addresses.
 - When you change behaviour, config keys, endpoints, or how components connect, update `README.md` (including its
   Mermaid diagrams), this file, and `cmd/deskpadd/example_config.yaml` in the same change.
@@ -30,7 +30,7 @@ make check                     # everything CI runs, except D-Bus tests skip wit
 The daemon in `cmd/deskpadd` wires control surfaces to optional integrations:
 
 - Spotify for playback control, playlists, and OAuth token management.
-- Linux MPRIS and PulseAudio for local media and audio output control.
+- Spotify Soloist and PulseAudio for local media and audio output control.
 - Bluetooth device settings through BlueZ.
 - Divoom Timebox display control, including clock, temperature, and weather display.
 - A weather gRPC integration (weather-server) for current conditions.
@@ -57,7 +57,7 @@ The daemon in `cmd/deskpadd` wires control surfaces to optional integrations:
 - `ui/screens/assets`: Embedded PNG icons and font files.
 - `cmd/deskpadd/example_config.yaml`: Example daemon configuration; the schema reference.
 - `housepb/`: Vendored Go bindings for the house gRPC API, a separate module wired in with a `replace` in `go.mod` (upstream doesn't commit generated code). Regenerate with `scripts/gen-housepb.sh`; don't hand-edit.
-- `deploy/`: Linux deployment — systemd `--user` units and install script for `deskpadd`, plus `deploy/spotifyd` (build spotifyd as a `.deb`), `deploy/soloist` (install the official Soloist receiver) and `deploy/surface` (run `deskpad-surface` next to a remote Stream Deck).
+- `deploy/`: Linux deployment — systemd `--user` units and install script for `deskpadd`, plus `deploy/soloist` (install the official Soloist receiver) and `deploy/surface` (run `deskpad-surface` next to a remote Stream Deck).
 - `README.md`: User-facing overview, the overall architecture diagram, getting started, and the playback diagrams. Keep it in sync when behaviour it describes changes.
 
 ## Architecture Standards
@@ -108,9 +108,9 @@ The `UIStateResponse` type encodes each key image as a `data:image/png;base64,�
 
 When `bridge.addr` is set, the daemon also runs a gRPC server implementing the house `BridgeService` (`housepb/api/bridge_grpc.pb.go`), letting a house aggregator control this DeskPad instance the way it controls any other bridge on the mesh.
 
-- `ui/controllers/bridge.go` (`Bridge`) is the implementation. It exposes exactly one `device.MediaPlayer` device, backed by whichever local media player controller (`LinuxMediaPlayer` or `SpotifyMediaPlayer`) is active:
+- `ui/controllers/bridge.go` (`Bridge`) is the implementation. It exposes exactly one `device.MediaPlayer` device, backed by whichever local media player controller (`SoloistMediaPlayer` or `SpotifyMediaPlayer`) is active:
   - **Media trait** — play/pause, fixed-step fast-forward/rewind via `SeekRelative`'s sign, and track skip via `SkipForward`/`SkipBackward` (routed to the local players' `Next()`/`Previous()`, which return an error the Bridge surfaces as `Unavailable` rather than reporting success).
-  - **Volume trait** — reads/writes whatever the active controller already treats as "the" volume (PulseAudio for `LinuxMediaPlayer`, the active Spotify Connect device for `SpotifyMediaPlayer`), via `GetVolume()`/`SetVolume()` on `BridgeMediaPlayerController`.
+  - **Volume trait** — reads/writes whatever the active controller already treats as "the" volume (Soloist's own WebSocket API for `SoloistMediaPlayer`, the active Spotify Connect device for `SpotifyMediaPlayer`), via `GetVolume()`/`SetVolume()` on `BridgeMediaPlayerController`.
   - **App trait** — the registered screens (`Home.Screens()`, prefixed with `Home` itself as the default/`AppClose` target) as selectable "applications"; `AppLaunch`/`AppClose` call `Deck.ChangeScreen`.
 - `StreamUpdates` pushes a `DeviceUpdate` on every `ExecuteCommand`/`ExecuteCommandAsync`, plus a 2s poll (`bridgePollInterval`) that only runs while at least one subscriber is attached, so changes made outside a bridge command (a physical key press, pausing Spotify from a phone) still reach subscribers.
 - `cmd/deskpadd/bridge.go` builds the server's `grpc.ServerOption`s from `bridge.*` config; TLS is optional and, when enabled with `bridge.ca-cert` set, requires a verified client certificate (mutual TLS). `bridge.client-name`, if also set, additionally rejects any otherwise-valid client certificate whose DNS SAN doesn't match it — house's step-ca provisioner issues every bridge and `housed` a cert from one shared CA, so chain validation alone would let any of them connect, not just the intended house aggregator. This is the server-side mirror of `house.server-name` on the House client controller (`ui/controllers/house.go`).
@@ -151,15 +151,12 @@ Use `cmd/deskpadd/example_config.yaml` as the schema reference. Feature blocks a
 
 Notable config keys:
 - `use-streamdeck`: bool — attach to a physical Stream Deck.
-- `playback.control`: `spotify`, `local` or `soloist` (default `spotify`). Spotify is involved either way; this chooses how much of the control it does.
+- `playback.control`: `spotify` or `soloist` (default `spotify`). Spotify is involved either way; this chooses how much of the control it does.
   - `spotify`: everything goes through the Spotify Web API (`SpotifyMediaPlayer`). Needs no local player and works on any OS, but controls whichever device Spotify considers active.
-  - `local`: Spotify only launches media. Transport, state and volume are local, over MPRIS and PulseAudio (`LinuxMediaPlayer`). Linux only; needs the D-Bus session bus and PulseAudio at startup, but the MPRIS player itself may appear later.
-  - `soloist`: Spotify only launches media, exactly as `local` does. Transport, state and volume are local, over Spotify's own official Soloist Connect receiver's WebSocket API (`SoloistMediaPlayer`) instead of MPRIS/PulseAudio. Runs wherever Soloist does; see `deploy/soloist`. Soloist's API key and build both expire 90 days after being generated with no renewal automation possible — `soloist.key-issued-on` drives a `/status`/web UI warning as that deadline approaches.
-- `playback.connect-device`: string — `local` and `soloist` only, **required** for `soloist`. Spotify Connect device name (e.g. `deskpad`). When set, playlists are launched on it through deskpad's own Spotify app instead of asking the local player to open the URI itself. A failure is returned, never retried through `OpenUri`/locally. A Connect receiver such as spotifyd or Soloist only exposes local control once it is the active device, so launching has to come from Spotify. `soloist` has no local fallback at all, unlike `local`, hence it being required.
-- `playback.mpris-prefix`: string — `local` only. Only control MPRIS players whose D-Bus name starts with this (e.g. `org.mpris.MediaPlayer2.spotifyd`). Unset means any player on the session bus.
-- `use-mpris`: deprecated. Honoured only when `playback.control` is unset: `true` is `local`, `false` is `spotify`.
+  - `soloist`: Spotify only launches media. Transport, state and volume are local, over Spotify's own official Soloist Connect receiver's WebSocket API (`SoloistMediaPlayer`). Runs wherever Soloist does; see `deploy/soloist`. Soloist's API key and build both expire 90 days after being generated with no renewal automation possible — `soloist.key-issued-on` drives a `/status`/web UI warning as that deadline approaches.
+- `playback.connect-device`: string — `soloist` only, **required**. Spotify Connect device name (e.g. `deskpad`). When set, playlists are launched on it through deskpad's own Spotify app. A failure is returned, never retried locally: Soloist has no local fallback to open a URI itself, so launching always has to come from Spotify.
 - `soloist.ws-addr`: string — `soloist` only. Soloist's local WebSocket control API address (default `127.0.0.1:5934`), loopback-only since it has no authentication of its own.
-- `soloist.key-issued-on`: string (`YYYY-MM-DD`) — the date the Soloist API key currently in use was generated. Read regardless of `playback.control` so the `/status` expiry warning keeps working even if `playback.control` is temporarily switched away from `soloist` (e.g. a rollback to `local`).
+- `soloist.key-issued-on`: string (`YYYY-MM-DD`) — the date the Soloist API key currently in use was generated. Read regardless of `playback.control` so the `/status` expiry warning keeps working even if `playback.control` is temporarily switched away from `soloist` (e.g. a rollback to `spotify`).
 - `web.addr`: string — HTTP listen address (default `:1337`).
 - `web.auth-token`: string — bearer token required for `POST /api/ui/keys/{id}/press`; if empty, key presses from the web are disabled.
 - `weather.addr`, `weather.use-tls`, `weather.ca-cert`: weather-server gRPC config.
@@ -189,7 +186,6 @@ go vet ./...
 
 Notes on the test suite:
 
-- The D-Bus tests in `ui/controllers` (`linuxMediaPlayer_dbus_test.go`) run fake MPRIS players on a real session bus and skip themselves when none is reachable (typically on macOS). A green local run without a session bus has not exercised them; CI always does. Set `DESKPAD_REQUIRE_DBUS=1` to make a missing bus fail instead of skip.
 - `cmd/deskpad-surface`'s `TestAgainstLiveDaemon` is skipped unless `DESKPAD_SMOKE_SERVER` is set to a running daemon's base URL.
 - `./...` does not cover `housepb`, which is its own module.
 
@@ -205,7 +201,7 @@ Hardware-dependent behavior may require a connected Stream Deck, Bluetooth adapt
 
 - `TODO.md` tracks planned work including Stream Deck dimension support, Timebox, playlist, playback, and known bugs.
 - The Stream Deck HID library needs the target's `libudev` headers, so `deskpadd` and `deskpad-surface` are built on the machine they run on rather than cross-compiled (see `deploy/README.md`).
-- Startup failure policy: a configured local hardware integration (Stream Deck, Timebox, Bluetooth adapter, D-Bus/PulseAudio under `local`) that can't be reached is fatal; so is failing to listen on `bridge.addr`. Outbound network clients (weather, house rooms) log and continue. The HTTP API is the odd one out: a listen failure on `web.addr` is only logged, leaving the daemon up without its web UI. Keep new integrations consistent with this policy.
+- Startup failure policy: a configured local hardware integration (Stream Deck, Timebox, Bluetooth adapter, Soloist's WebSocket API under `soloist`) that can't be reached is fatal; so is failing to listen on `bridge.addr`. Outbound network clients (weather, house rooms) log and continue. The HTTP API is the odd one out: a listen failure on `web.addr` is only logged, leaving the daemon up without its web UI. Keep new integrations consistent with this policy.
 - Be careful with nil optional integrations. Spotify playback control is used only when `playback.control` is `spotify`; there is no automatic fallback between modes.
 - When adding API surface, keep response types JSON-tagged and avoid leaking internal controller types directly.
 - When touching Spotify auth, preserve OAuth state validation and keep token file permissions restrictive.
