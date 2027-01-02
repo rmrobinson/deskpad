@@ -9,7 +9,7 @@ Wants=network-online.target
 # A systemd --user unit: Soloist needs the user's PulseAudio socket, and its WebSocket control API should stay
 # loopback-only (no auth of its own) - bind it to a fixed port so deskpad's soloist.ws-addr can be static.
 # Enable linger so it starts at boot without a login: sudo loginctl enable-linger "$USER"
-ExecStart=%h/.local/bin/soloist -n "deskpad-soloist" --ws 127.0.0.1:5934
+ExecStart=%h/.local/bin/soloist -n "deskpad" --ws 127.0.0.1:5934
 Restart=on-failure
 RestartSec=5s
 

@@ -31,7 +31,7 @@ const bridgeAsyncCommandTimeout = 5 * time.Second
 
 // BridgeMediaPlayerController is the subset of local media playback and
 // volume control the Bridge exposes as the house Media and Volume traits.
-// SpotifyMediaPlayer and LinuxMediaPlayer both already satisfy it.
+// SpotifyMediaPlayer and SoloistMediaPlayer both already satisfy it.
 type BridgeMediaPlayerController interface {
 	Play()
 	Pause()

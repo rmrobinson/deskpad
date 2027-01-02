@@ -1,21 +1,21 @@
 # Deploying Soloist
 
 deskpad's `soloist` playback control needs Spotify's official **Soloist** Connect receiver running on the host that
-plays the audio. Unlike spotifyd (see [../spotifyd](../spotifyd/README.md)), Soloist is closed-source and
-distributed directly by Spotify to developers accepted into its program - there is nothing here to build, and
-nothing in this directory may be redistributed further. This README only covers installing and running the binary
-you download yourself and wiring deskpad's own config and systemd units around it.
+plays the audio. Soloist is closed-source and distributed directly by Spotify to developers accepted into its
+program - there is nothing here to build, and nothing in this directory may be redistributed further. This README
+only covers installing and running the binary you download yourself and wiring deskpad's own config and systemd
+units around it.
 
 Tested against Soloist 2.0.0.x on Ubuntu 24.04 (aarch64). A Spotify Premium account and developer-program access
 are required.
 
-## Why Soloist instead of spotifyd
+## Why Soloist
 
-spotifyd (unofficial, librespot-based) has a known, unfixed upstream bug
-([librespot#1700](https://github.com/librespot-org/librespot/issues/1700)): its Connect "dealer" websocket can
-silently hang - the process looks healthy, but the device vanishes from the Connect picker and never recovers on
-its own. Soloist is Spotify's own official receiver; a multi-day hands-on trial saw it self-heal from every
-websocket transport blip it hit, in under a second each time.
+deskpad originally ran `spotifyd` (unofficial, librespot-based) as its Connect receiver. It has a known, unfixed
+upstream bug ([librespot#1700](https://github.com/librespot-org/librespot/issues/1700)): its Connect "dealer"
+websocket can silently hang - the process looks healthy, but the device vanishes from the Connect picker and never
+recovers on its own. Soloist is Spotify's own official receiver; a multi-day hands-on trial saw it self-heal from
+every websocket transport blip it hit, in under a second each time, and it has since fully replaced spotifyd.
 
 The tradeoff: Soloist's **API key and build both expire 90 days after being generated, with no renewal
 automation possible** - only a human, logged into the Spotify developer dashboard, can generate a new one. deskpad
@@ -56,11 +56,10 @@ sudo loginctl enable-linger "$USER"    # start at boot without logging in
 ```
 
 `soloist.service` binds the WebSocket control API to a fixed `127.0.0.1:5934` (it has no authentication of its
-own, so it must never be exposed beyond loopback) under a distinct device name, `deskpad-soloist` - change both to
-match your `deskpad.yaml` if you use different values. `soloist-watchdog.timer` runs a liveness probe every 60s
-and restarts the service if `soloist ctl status` fails or times out; see the comment in
-[soloist-watchdog.sh](soloist-watchdog.sh) for why this doesn't try to detect the same specific failure spotifyd's
-own watchdog does.
+own, so it must never be exposed beyond loopback) under the device name `deskpad` - change both to match your
+`deskpad.yaml` if you use different values. `soloist-watchdog.timer` runs a liveness probe every 60s and restarts
+the service if `soloist ctl status` fails or times out; see the comment in
+[soloist-watchdog.sh](soloist-watchdog.sh) for the reasoning behind that approach.
 
 The first run authenticates via Zeroconf the first time Spotify is cast to this device from any client - no
 separate `soloist ctl --pair` step is needed for normal daemon operation.
@@ -70,16 +69,15 @@ separate `soloist ctl --pair` step is needed for normal daemon operation.
 ```yaml
 playback:
   control: soloist
-  connect-device: deskpad-soloist   # must match the -n flag in soloist.service
+  connect-device: deskpad   # must match the -n flag in soloist.service
 
 soloist:
   ws-addr: 127.0.0.1:5934           # must match the --ws flag in soloist.service; this is the default
   key-issued-on: "2026-12-12"       # the date you generated the key in step 1 - drives the /status expiry warning
 ```
 
-Restart deskpadd. Unlike spotifyd, `playback.connect-device` is **required** in `soloist` mode: Soloist has no
-local "open this URI yourself" fallback, so without a Connect device to launch playlists onto, they could never
-start.
+Restart deskpadd. `playback.connect-device` is **required** in `soloist` mode: Soloist has no local "open this URI
+yourself" fallback, so without a Connect device to launch playlists onto, they could never start.
 
 ## Verifying
 

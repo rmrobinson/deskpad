@@ -1,11 +1,17 @@
 playback:
   # spotify: control everything through the Spotify Web API (any OS).
-  # local:   Spotify launches media; MPRIS + PulseAudio control it (Linux).
-  control: local
-  # local only: launch playlists on this Spotify Connect device (e.g. a spotifyd receiver).
+  # soloist: Spotify launches media; Spotify's own Soloist receiver controls it over its local
+  #          WebSocket API.
+  control: soloist
+  # soloist only, required: launch playlists on this Spotify Connect device (the Soloist receiver).
   connect-device: deskpad
-  # local only: only control MPRIS players whose D-Bus name starts with this.
-  mpris-prefix: org.mpris.MediaPlayer2.spotifyd
+
+soloist:
+  # Soloist's local WebSocket control API address; this is the default.
+  ws-addr: 127.0.0.1:5934
+  # The date the Soloist API key currently in use was generated (YYYY-MM-DD). Drives the /status and
+  # web UI warning as its 90-day expiry approaches.
+  key-issued-on: "2026-12-12"
 use-streamdeck: true
 web:
   addr: :1337

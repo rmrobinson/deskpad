@@ -18,7 +18,7 @@ fmt:
 vuln:
 	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
-# Everything CI runs, except that the D-Bus tests skip without a session bus.
+# Everything CI runs.
 check: build build-surface test lint vuln
 	./scripts/check-tracked-files.sh
 	go mod tidy -diff

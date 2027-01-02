@@ -12,7 +12,6 @@ import (
 	"time"
 
 	sdeck "github.com/Luzifer/streamdeck"
-	"github.com/godbus/dbus"
 	"github.com/lawl/pulseaudio"
 	"github.com/muka/go-bluetooth/bluez/profile/adapter"
 	"github.com/rmrobinson/deskpad"
@@ -124,28 +123,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT)
 	defer stop()
 
-	// Setup Spotify. This is used as the playlist provider; and if not using the Linux MPRIS interface
-	// it will also be used to control media playback.
+	// Setup Spotify. This is used as the playlist provider, and to control media playback unless
+	// Soloist is handling that locally.
 	spotifyClient := configureSpotifyClient(ctx, "token.json")
 
 	playback, err := loadPlaybackSettings(viper.GetViper())
 	if err != nil {
 		log.Fatalf("invalid playback configuration: %s\n", err.Error())
 	}
-	// Logged per key, not as one blanket statement, since playback.connect-device applies to both
-	// local and soloist control while playback.mpris-prefix applies to local only.
 	for _, key := range playback.Ignored {
 		switch key {
 		case "playback.connect-device":
-			log.Printf("*** %s ignored: it only applies when playback.control is %q or %q\n", key, playbackControlLocal, playbackControlSoloist)
-		case "playback.mpris-prefix":
-			log.Printf("*** %s ignored: it only applies when playback.control is %q\n", key, playbackControlLocal)
+			log.Printf("*** %s ignored: it only applies when playback.control is %q\n", key, playbackControlSoloist)
+		case "use-mpris":
+			log.Printf("*** use-mpris is no longer supported; set 'playback.control: %s' or %q instead\n", playbackControlSoloist, playbackControlSpotify)
 		default:
 			log.Printf("*** %s ignored\n", key)
 		}
-	}
-	if playback.Legacy {
-		log.Printf("*** use-mpris is deprecated; set 'playback.control: %s' instead\n", playback.Control)
 	}
 
 	// soloist.* is read regardless of playback.control so the key-expiry warning in /status keeps
@@ -154,29 +148,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid soloist configuration: %s\n", err.Error())
 	}
-	// Only warn when soloist is actually the active control mode - deployments on "local" or
-	// "spotify" (the overwhelming majority, including every existing one) have no reason to set
-	// soloist.key-issued-on and shouldn't see a warning about it on every startup.
+	// Only warn when soloist is actually the active control mode - "spotify" deployments have no
+	// reason to set soloist.key-issued-on and shouldn't see a warning about it on every startup.
 	if playback.Control == playbackControlSoloist && !soloist.KeyIssuedOnSet {
 		log.Printf("*** soloist.key-issued-on is not set; deskpad cannot warn before the Soloist API key expires\n")
-	}
-
-	var mprisConn *dbus.Conn
-	var pulseAudioClient *pulseaudio.Client
-	if playback.Control == playbackControlLocal {
-		conn, err := dbus.SessionBus()
-		if err != nil {
-			log.Fatalf("unable to connect to the D-Bus session bus (required for local playback control): %s\n", err.Error())
-		}
-		defer conn.Close()
-		mprisConn = conn
-
-		paClient, err := pulseaudio.NewClient()
-		if err != nil {
-			log.Fatalf("unable to connect to pulseaudio (required for local playback control): %s\n", err.Error())
-		}
-		defer paClient.Close()
-		pulseAudioClient = paClient
 	}
 
 	// Setup weather, if configured
@@ -307,7 +282,6 @@ func main() {
 	hs := screens.NewHome(hc)
 
 	var mps *screens.MediaPlayer
-	var linuxMpc *controllers.LinuxMediaPlayer
 	var spotifyMpc *controllers.SpotifyMediaPlayer
 	var soloistMpc *controllers.SoloistMediaPlayer
 	var apiMPC MediaPlayerController
@@ -315,22 +289,6 @@ func main() {
 	var playlistPlaybackController controllers.PlaylistPlaybackController
 
 	switch playback.Control {
-	case playbackControlLocal:
-		var opts []controllers.LinuxMediaPlayerOption
-		if playback.MPRISPrefix != "" {
-			opts = append(opts, controllers.WithMPRISNamePrefix(playback.MPRISPrefix))
-		}
-		if playback.ConnectDevice != "" {
-			opts = append(opts, controllers.WithSpotifyConnect(controllers.NewSpotifyConnect(spotifyClient), playback.ConnectDevice))
-		}
-		log.Printf("*** Playback: local control (MPRIS + PulseAudio), Spotify Connect device %q, MPRIS prefix %q\n", playback.ConnectDevice, playback.MPRISPrefix)
-
-		linuxMpc = controllers.NewLinuxMediaPlayer(mprisConn, pulseAudioClient, opts...)
-		mps = screens.NewMediaPlayer(hs, linuxMpc)
-		apiMPC = linuxMpc
-		bridgeMPC = linuxMpc
-		playlistPlaybackController = linuxMpc
-
 	case playbackControlSoloist:
 		soloistClient, err := controllers.NewSoloistClient(ctx, soloist.WSAddr)
 		if err != nil {
@@ -352,6 +310,17 @@ func main() {
 		apiMPC = spotifyMpc
 		bridgeMPC = spotifyMpc
 		playlistPlaybackController = spotifyMpc
+	}
+
+	// PulseAudio is used only for audio output (sink) selection, independent of which playback.control mode
+	// is active - it isn't fatal if unreachable (e.g. macOS), since MediaPlayerSetting falls back to listing
+	// Spotify Connect devices instead.
+	pulseAudioClient, err := pulseaudio.NewClient()
+	if err != nil {
+		log.Printf("unable to connect to pulseaudio; audio output selection will use Spotify Connect devices instead: %s\n", err.Error())
+		pulseAudioClient = nil
+	} else {
+		defer pulseAudioClient.Close()
 	}
 
 	mpsc := controllers.NewMediaPlayerSetting(spotifyClient, pulseAudioClient)

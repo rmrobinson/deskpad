@@ -5,13 +5,11 @@ go 1.26.12
 require (
 	github.com/Luzifer/streamdeck v1.7.2
 	github.com/disintegration/gift v1.2.1
-	github.com/godbus/dbus v4.1.0+incompatible
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/lawl/pulseaudio v0.0.0-20220626105240-976bed5e247c
 	github.com/muka/go-bluetooth v0.0.0-20240701044517-04c4f09c514e
-	github.com/rmrobinson/go-mpris v0.0.1
 	github.com/rmrobinson/house v0.0.0-20261003024013-7d0693637efe
 	github.com/rmrobinson/timebox v0.0.0-20251230134523-2105608e9a96
 	github.com/rmrobinson/weather-server v0.0.0-20260613201254-86bb87cdfd2e

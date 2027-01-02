@@ -3,8 +3,34 @@ package controllers
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 )
+
+type connectCall struct {
+	device, uri string
+}
+
+type recordingConnectPlayer struct {
+	mu    sync.Mutex
+	calls []connectCall
+	err   error
+}
+
+func (r *recordingConnectPlayer) PlayContext(_ context.Context, deviceName, uri string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.calls = append(r.calls, connectCall{device: deviceName, uri: uri})
+	return r.err
+}
+
+func (r *recordingConnectPlayer) recorded() []connectCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]connectCall(nil), r.calls...)
+}
 
 func TestClampVolumePct(t *testing.T) {
 	tests := []struct {

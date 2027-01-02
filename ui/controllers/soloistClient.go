@@ -13,8 +13,7 @@ import (
 )
 
 const (
-	// soloistCallTimeout bounds every command sent to Soloist, mirroring linuxMediaPlayerCallTimeout's
-	// role for MPRIS calls.
+	// soloistCallTimeout bounds every command sent to Soloist.
 	soloistCallTimeout = 5 * time.Second
 
 	soloistReconnectInitialDelay = 1 * time.Second
@@ -82,7 +81,7 @@ func (it *soloistItem) albumArtURL() string {
 }
 
 // soloistState is the cached playback snapshot built from Soloist's push events. Reading it never
-// makes a network call, unlike LinuxMediaPlayer's per-call MPRIS/D-Bus queries.
+// makes a network call, unlike a per-call MPRIS/D-Bus query would.
 type soloistState struct {
 	connected  bool
 	loggedIn   bool
@@ -96,9 +95,8 @@ type soloistState struct {
 
 func (s soloistState) isPlaying() bool { return s.status == "playing" }
 
-// SoloistClient is a WebSocket client for Spotify Soloist's local control API. It plays the role
-// *dbus.Conn and *pulseaudio.Client play for LinuxMediaPlayer: SoloistMediaPlayer talks to Soloist
-// entirely through this type.
+// SoloistClient is a WebSocket client for Spotify Soloist's local control API. SoloistMediaPlayer
+// talks to Soloist entirely through this type.
 //
 // The protocol has no request/response correlation id (confirmed against a real Soloist instance):
 // a control command's acknowledgement is a bare {"type":"command_result","command":"<name>"}, and an
