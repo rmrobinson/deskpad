@@ -26,8 +26,13 @@ func TestLoadPlaybackSettings(t *testing.T) {
 		},
 		{
 			name:       "unknown control mode",
-			values:     map[string]interface{}{"playback.control": "mpris"},
+			values:     map[string]interface{}{"playback.control": "bogus"},
 			wantErrMsg: true,
+		},
+		{
+			name:   "use-mpris is ignored",
+			values: map[string]interface{}{"use-mpris": true},
+			want:   playbackSettings{Control: playbackControlSpotify, Ignored: []string{"use-mpris"}},
 		},
 		{
 			name: "soloist control with connect device",

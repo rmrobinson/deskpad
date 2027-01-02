@@ -12,6 +12,7 @@ import (
 	"time"
 
 	sdeck "github.com/Luzifer/streamdeck"
+	"github.com/lawl/pulseaudio"
 	"github.com/muka/go-bluetooth/bluez/profile/adapter"
 	"github.com/rmrobinson/deskpad"
 	"github.com/rmrobinson/deskpad/ui"
@@ -134,6 +135,8 @@ func main() {
 		switch key {
 		case "playback.connect-device":
 			log.Printf("*** %s ignored: it only applies when playback.control is %q\n", key, playbackControlSoloist)
+		case "use-mpris":
+			log.Printf("*** use-mpris is no longer supported; set 'playback.control: %s' or %q instead\n", playbackControlSoloist, playbackControlSpotify)
 		default:
 			log.Printf("*** %s ignored\n", key)
 		}
@@ -309,7 +312,18 @@ func main() {
 		playlistPlaybackController = spotifyMpc
 	}
 
-	mpsc := controllers.NewMediaPlayerSetting(spotifyClient, nil)
+	// PulseAudio is used only for audio output (sink) selection, independent of which playback.control mode
+	// is active - it isn't fatal if unreachable (e.g. macOS), since MediaPlayerSetting falls back to listing
+	// Spotify Connect devices instead.
+	pulseAudioClient, err := pulseaudio.NewClient()
+	if err != nil {
+		log.Printf("unable to connect to pulseaudio; audio output selection will use Spotify Connect devices instead: %s\n", err.Error())
+		pulseAudioClient = nil
+	} else {
+		defer pulseAudioClient.Close()
+	}
+
+	mpsc := controllers.NewMediaPlayerSetting(spotifyClient, pulseAudioClient)
 	if err := mpsc.RefreshAudioOutputs(ctx); err != nil {
 		log.Printf("unable to refresh audio outputs: %s\n", err.Error())
 	}

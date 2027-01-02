@@ -91,7 +91,8 @@ flowchart TB
 Every integration except Spotify is optional and is skipped when its config block is missing. Once configured,
 the local hardware ones (Stream Deck, Timebox, Bluetooth adapter, and Soloist's WebSocket API under `soloist`
 control) must be reachable at startup or deskpadd exits; the network clients (weather, house) log the failure and
-carry on without it.
+carry on without it. PulseAudio (for audio output selection) has no config block of its own and is always attempted;
+if it isn't reachable, deskpadd logs that and falls back to listing Spotify Connect devices instead.
 
 ## Getting started
 

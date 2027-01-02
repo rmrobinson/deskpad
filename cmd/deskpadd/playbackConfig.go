@@ -44,6 +44,13 @@ func loadPlaybackSettings(v *viper.Viper) (playbackSettings, error) {
 		s.Control = playbackControlSpotify
 	}
 
+	// use-mpris used to select local control when playback.control was unset; local control is gone, so it
+	// no longer does anything. Flagged rather than silently honoured, so an old config doesn't change
+	// behaviour (falling back to playbackControlSpotify) with nothing in the log to explain why.
+	if v.IsSet("use-mpris") {
+		s.Ignored = append(s.Ignored, "use-mpris")
+	}
+
 	switch s.Control {
 	case playbackControlSpotify:
 		// ConnectDevice only means something when Spotify is asked to launch media onto a specific local
