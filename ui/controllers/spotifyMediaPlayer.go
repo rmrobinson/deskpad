@@ -122,7 +122,9 @@ func (mp *SpotifyMediaPlayer) FastForward() {
 
 	if newTime > int(state.CurrentlyPlaying.Item.Duration) {
 		log.Print("fast forwarding putting us to next song\n")
-		mp.client.Next(mp.ctx)
+		if err := mp.client.Next(mp.ctx); err != nil {
+			log.Printf("error skipping to next song: %s\n", err.Error())
+		}
 		return
 	}
 
