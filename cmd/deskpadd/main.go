@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -133,11 +132,33 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid playback configuration: %s\n", err.Error())
 	}
-	if len(playback.Ignored) > 0 {
-		log.Printf("*** %s ignored: they only apply when playback.control is %q\n", strings.Join(playback.Ignored, " and "), playbackControlLocal)
+	// Logged per key, not as one blanket statement, since playback.connect-device applies to both
+	// local and soloist control while playback.mpris-prefix applies to local only.
+	for _, key := range playback.Ignored {
+		switch key {
+		case "playback.connect-device":
+			log.Printf("*** %s ignored: it only applies when playback.control is %q or %q\n", key, playbackControlLocal, playbackControlSoloist)
+		case "playback.mpris-prefix":
+			log.Printf("*** %s ignored: it only applies when playback.control is %q\n", key, playbackControlLocal)
+		default:
+			log.Printf("*** %s ignored\n", key)
+		}
 	}
 	if playback.Legacy {
 		log.Printf("*** use-mpris is deprecated; set 'playback.control: %s' instead\n", playback.Control)
+	}
+
+	// soloist.* is read regardless of playback.control so the key-expiry warning in /status keeps
+	// working even if playback.control is temporarily switched away from "soloist" (e.g. a rollback).
+	soloist, err := loadSoloistSettings(viper.GetViper())
+	if err != nil {
+		log.Fatalf("invalid soloist configuration: %s\n", err.Error())
+	}
+	// Only warn when soloist is actually the active control mode - deployments on "local" or
+	// "spotify" (the overwhelming majority, including every existing one) have no reason to set
+	// soloist.key-issued-on and shouldn't see a warning about it on every startup.
+	if playback.Control == playbackControlSoloist && !soloist.KeyIssuedOnSet {
+		log.Printf("*** soloist.key-issued-on is not set; deskpad cannot warn before the Soloist API key expires\n")
 	}
 
 	var mprisConn *dbus.Conn
@@ -288,11 +309,13 @@ func main() {
 	var mps *screens.MediaPlayer
 	var linuxMpc *controllers.LinuxMediaPlayer
 	var spotifyMpc *controllers.SpotifyMediaPlayer
+	var soloistMpc *controllers.SoloistMediaPlayer
 	var apiMPC MediaPlayerController
 	var bridgeMPC controllers.BridgeMediaPlayerController
 	var playlistPlaybackController controllers.PlaylistPlaybackController
 
-	if playback.Control == playbackControlLocal {
+	switch playback.Control {
+	case playbackControlLocal:
 		var opts []controllers.LinuxMediaPlayerOption
 		if playback.MPRISPrefix != "" {
 			opts = append(opts, controllers.WithMPRISNamePrefix(playback.MPRISPrefix))
@@ -307,7 +330,22 @@ func main() {
 		apiMPC = linuxMpc
 		bridgeMPC = linuxMpc
 		playlistPlaybackController = linuxMpc
-	} else {
+
+	case playbackControlSoloist:
+		soloistClient, err := controllers.NewSoloistClient(ctx, soloist.WSAddr)
+		if err != nil {
+			log.Fatalf("unable to connect to soloist websocket api at %s: %s\n", soloist.WSAddr, err.Error())
+		}
+		defer soloistClient.Close()
+
+		log.Printf("*** Playback: Soloist control (WebSocket API at %s), Spotify Connect device %q\n", soloist.WSAddr, playback.ConnectDevice)
+		soloistMpc = controllers.NewSoloistMediaPlayer(soloistClient, controllers.NewSpotifyConnect(spotifyClient), playback.ConnectDevice)
+		mps = screens.NewMediaPlayer(hs, soloistMpc)
+		apiMPC = soloistMpc
+		bridgeMPC = soloistMpc
+		playlistPlaybackController = soloistMpc
+
+	default: // playbackControlSpotify
 		log.Printf("*** Playback: Spotify control\n")
 		spotifyMpc = controllers.NewSpotifyMediaPlayer(ctx, spotifyClient)
 		mps = screens.NewMediaPlayer(hs, spotifyMpc)
@@ -474,12 +512,13 @@ func main() {
 	// Set up the API
 	go func() {
 		api := &API{
-			mpc:       apiMPC,
-			mplc:      mplc,
-			mpsc:      mpsc,
-			d:         d,
-			web:       webSurface,
-			authToken: viper.GetString("web.auth-token"),
+			mpc:                apiMPC,
+			mplc:               mplc,
+			mpsc:               mpsc,
+			d:                  d,
+			web:                webSurface,
+			authToken:          viper.GetString("web.auth-token"),
+			soloistKeyIssuedOn: soloist.KeyIssuedOn,
 		}
 
 		mux := http.NewServeMux()

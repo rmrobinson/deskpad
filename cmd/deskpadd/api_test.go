@@ -155,6 +155,55 @@ func TestStatusReturnsMediaPlayerDetails(t *testing.T) {
 	}
 }
 
+func TestStatusIncludesSoloistKeyExpiry(t *testing.T) {
+	screen := &apiTestScreen{name: "home"}
+	deck := deskpad.NewDeck(screen)
+
+	t.Run("not configured", func(t *testing.T) {
+		api := &API{d: deck}
+
+		req := httptest.NewRequest(http.MethodGet, "/status", nil)
+		rec := httptest.NewRecorder()
+		api.Status(rec, req)
+
+		var resp StatusResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal status response: %s", err)
+		}
+		if resp.Soloist.KeyExpiresAt != "" || resp.Soloist.KeyExpiryWarning != "" {
+			t.Fatalf("soloist = %+v, want both fields empty when soloistKeyIssuedOn is unset", resp.Soloist)
+		}
+
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal response: %s", err)
+		}
+		if soloist, ok := body["soloist"]; ok && strings.Contains(string(soloist), "keyExpiresAt") {
+			t.Fatalf("response should omit keyExpiresAt when unset: %s", rec.Body.String())
+		}
+	})
+
+	t.Run("configured and within the warn window", func(t *testing.T) {
+		issuedOn := time.Now().Add(-85 * 24 * time.Hour)
+		api := &API{d: deck, soloistKeyIssuedOn: issuedOn}
+
+		req := httptest.NewRequest(http.MethodGet, "/status", nil)
+		rec := httptest.NewRecorder()
+		api.Status(rec, req)
+
+		var resp StatusResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal status response: %s", err)
+		}
+		if resp.Soloist.KeyExpiresAt == "" {
+			t.Fatalf("keyExpiresAt is empty, want a date")
+		}
+		if resp.Soloist.KeyExpiryWarning == "" {
+			t.Fatalf("keyExpiryWarning is empty, want a warning 5 days from expiry")
+		}
+	})
+}
+
 func TestWebAssetServesPWAAssets(t *testing.T) {
 	api := &API{}
 

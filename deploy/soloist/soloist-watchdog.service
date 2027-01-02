@@ -1,0 +1,8 @@
+[Unit]
+Description=soloist liveness watchdog
+After=soloist.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/bin:/bin
+ExecStart=%h/.deskpad/soloist-watchdog.sh

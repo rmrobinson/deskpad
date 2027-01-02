@@ -63,6 +63,32 @@ func TestLoadPlaybackSettings(t *testing.T) {
 			wantErrMsg: true,
 		},
 		{
+			name: "soloist control with connect device",
+			values: map[string]interface{}{
+				"playback.control":        "soloist",
+				"playback.connect-device": "deskpad",
+			},
+			want: playbackSettings{Control: playbackControlSoloist, ConnectDevice: "deskpad"},
+		},
+		{
+			name:       "soloist control without a connect device is an error",
+			values:     map[string]interface{}{"playback.control": "soloist"},
+			wantErrMsg: true,
+		},
+		{
+			name: "soloist control ignores mpris-prefix",
+			values: map[string]interface{}{
+				"playback.control":        "soloist",
+				"playback.connect-device": "deskpad",
+				"playback.mpris-prefix":   "org.mpris.MediaPlayer2.spotifyd",
+			},
+			want: playbackSettings{
+				Control:       playbackControlSoloist,
+				ConnectDevice: "deskpad",
+				Ignored:       []string{"playback.mpris-prefix"},
+			},
+		},
+		{
 			name: "local-only keys are ignored with Spotify control",
 			values: map[string]interface{}{
 				"playback.control":        "spotify",

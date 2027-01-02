@@ -329,6 +329,22 @@
         body.appendChild(authWarning);
       }
 
+      const soloist = status.soloist || {};
+      if (soloist.keyExpiresAt) {
+        const expiryInfo = document.createElement("div");
+        expiryInfo.className = "media-status__state";
+        expiryInfo.style.color = "var(--muted)";
+        expiryInfo.textContent = `Soloist key expires ${soloist.keyExpiresAt}`;
+        body.appendChild(expiryInfo);
+      }
+      if (soloist.keyExpiryWarning) {
+        const expiryWarning = document.createElement("div");
+        expiryWarning.className = "media-status__state";
+        expiryWarning.style.color = "var(--error)";
+        expiryWarning.textContent = soloist.keyExpiryWarning;
+        body.appendChild(expiryWarning);
+      }
+
       if (item && state.toLowerCase() === "playing") {
         const title = document.createElement("div");
         title.className = "media-status__title";

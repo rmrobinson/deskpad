@@ -18,6 +18,10 @@ const (
 	// playbackControlLocal uses Spotify only to launch media on a Spotify Connect device (optional), and controls
 	// playback, state and volume locally over MPRIS and PulseAudio. Linux only.
 	playbackControlLocal playbackControl = "local"
+	// playbackControlSoloist uses Spotify only to launch media on a Spotify Connect device (required), and
+	// controls playback, state and volume locally over Spotify Soloist's own WebSocket API. Linux/macOS/Windows,
+	// wherever Soloist runs.
+	playbackControlSoloist playbackControl = "soloist"
 )
 
 type playbackSettings struct {
@@ -44,8 +48,8 @@ func loadPlaybackSettings(v *viper.Viper) (playbackSettings, error) {
 	switch {
 	case v.IsSet("playback.control"):
 		control := playbackControl(strings.ToLower(strings.TrimSpace(v.GetString("playback.control"))))
-		if control != playbackControlSpotify && control != playbackControlLocal {
-			return s, fmt.Errorf("playback.control must be %q or %q, not %q", playbackControlSpotify, playbackControlLocal, v.GetString("playback.control"))
+		if control != playbackControlSpotify && control != playbackControlLocal && control != playbackControlSoloist {
+			return s, fmt.Errorf("playback.control must be %q, %q or %q, not %q", playbackControlSpotify, playbackControlLocal, playbackControlSoloist, v.GetString("playback.control"))
 		}
 		s.Control = control
 	case v.IsSet("use-mpris"):
@@ -59,17 +63,28 @@ func loadPlaybackSettings(v *viper.Viper) (playbackSettings, error) {
 		s.Control = playbackControlSpotify
 	}
 
-	// These only mean something for local control. Leaving them in place while switching to Spotify control is
-	// harmless, so drop them and say so rather than refusing to start.
-	if s.Control == playbackControlSpotify {
+	switch s.Control {
+	case playbackControlSpotify:
+		// ConnectDevice only means something when Spotify is asked to launch media onto a specific local
+		// receiver. Leaving it in place while switching to pure Spotify control is harmless, so drop it and
+		// say so rather than refusing to start.
 		if s.ConnectDevice != "" {
 			s.Ignored = append(s.Ignored, "playback.connect-device")
 			s.ConnectDevice = ""
 		}
-		if s.MPRISPrefix != "" {
-			s.Ignored = append(s.Ignored, "playback.mpris-prefix")
-			s.MPRISPrefix = ""
+	case playbackControlSoloist:
+		// Unlike local control, Soloist has no fallback path to open a URI itself - without a Connect device
+		// to launch onto, playlists could never start, so this is a hard error rather than a silent gap.
+		if s.ConnectDevice == "" {
+			return s, fmt.Errorf("playback.connect-device is required when playback.control is %q", playbackControlSoloist)
 		}
+	}
+
+	// MPRISPrefix only means something for local control. Leaving it in place while switching to another mode
+	// is harmless, so drop it and say so rather than refusing to start.
+	if s.Control != playbackControlLocal && s.MPRISPrefix != "" {
+		s.Ignored = append(s.Ignored, "playback.mpris-prefix")
+		s.MPRISPrefix = ""
 	}
 
 	return s, nil
